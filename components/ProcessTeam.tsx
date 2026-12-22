@@ -34,9 +34,7 @@ export function Process() {
 
         <div className="flex flex-col justify-center px-16 py-16 max-md:px-5 max-md:py-16">
           <span className="eyebrow">{processSection.kicker}</span>
-          {/* Smaller than the site's other display headings so the panel
-              fits beside the photo without cropping it. */}
-          <h2 className="h-display mt-6 text-white" style={{ fontSize: "clamp(2.3rem, 3.4vw, 3.6rem)" }}>
+          <h2 className="h-display mt-6 text-white">
             We don&apos;t just design
             <br />
             beautiful spaces.

@@ -22,13 +22,11 @@ export function WhatsAppIcon({ className = "h-5 w-5" }: { className?: string }) 
 
 /**
  * ERA's chrome: rotating mark top-left, serif primary top-right with tracked
- * secondaries. Phones get a menu button instead of the secondaries and a
- * sticky bar once the hero is gone.
+ * secondaries. Phones get a menu button instead of the secondaries.
  */
 export function Nav() {
   const [menu, setMenu] = useState(false);
   const [past, setPast] = useState(false);
-  const [formInView, setFormInView] = useState(false);
 
   useEffect(() => {
     const top = document.getElementById("top");
@@ -61,19 +59,6 @@ export function Nav() {
     };
   }, []);
 
-  // The phone sticky bar would sit on top of a form's submit button, so it
-  // steps aside while any form is on screen.
-  useEffect(() => {
-    const forms = Array.from(document.querySelectorAll("main form"));
-    if (!forms.length) return;
-    const seen = new Set<Element>();
-    const io = new IntersectionObserver((entries) => {
-      entries.forEach((e) => (e.isIntersecting ? seen.add(e.target) : seen.delete(e.target)));
-      setFormInView(seen.size > 0);
-    });
-    forms.forEach((f) => io.observe(f));
-    return () => io.disconnect();
-  }, []);
 
   useEffect(() => {
     if (!menu) return;
@@ -194,20 +179,6 @@ export function Nav() {
             <WhatsAppIcon className="h-4 w-4" /> WhatsApp
           </a>
         </div>
-      </div>
-
-      {/* ---- phone sticky bar, after the hero ---- */}
-      <div
-        className={`pointer-events-auto absolute inset-x-0 bottom-0 flex gap-2 border-t border-white/10 bg-forest-deep/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm transition-transform duration-300 md:hidden ${
-          past && !menu && !formInView ? "translate-y-0" : "translate-y-full"
-        }`}
-      >
-        <a href="#enquire" className="flex h-12 flex-1 items-center justify-center rounded-sm bg-gold text-[0.72rem] font-semibold tracking-[0.2em] text-forest-deep uppercase">
-          Get an estimate
-        </a>
-        <a href={brand.whatsapp} target="_blank" rel="noopener" aria-label="WhatsApp us" className="grid h-12 w-12 place-items-center rounded-sm border border-white/30 text-white">
-          <WhatsAppIcon />
-        </a>
       </div>
     </header>
   );

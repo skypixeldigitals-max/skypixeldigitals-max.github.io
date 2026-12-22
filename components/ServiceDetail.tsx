@@ -76,10 +76,10 @@ export default function ServiceDetail() {
                   transitionDelay: `${i * 60}ms`,
                 }}
               >
-                <span className="pt-2 font-display text-[2rem] leading-none text-gold-text tabular-nums max-md:text-[1.4rem]">
+                <span className="pt-2 font-display text-[1.5rem] leading-none text-gold-text tabular-nums max-md:text-[1.25rem]">
                   {s.number}
                 </span>
-                <h3 className="h-display text-[2.6rem] text-forest max-md:text-[2rem]">
+                <h3 className="h-display text-[1.9rem] text-forest max-md:text-[1.6rem]">
                   {pre}
                   {script && (
                     <>

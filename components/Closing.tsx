@@ -251,7 +251,7 @@ export function Footer() {
     ["/concierge/", "Leona Concierge"],
   ];
   return (
-    <footer className="bg-forest-deep max-md:pb-24">
+    <footer className="bg-forest-deep">
       <div className="wrap grid grid-cols-[auto_1fr_auto] items-start gap-16 py-[3.5rem] max-md:grid-cols-1 max-md:gap-10">
         <div>
           <img loading="lazy" src="/brand/logo-shield.webp" alt="Leona Properties" width={257} height={182} className="h-10 w-auto brightness-0 invert" />

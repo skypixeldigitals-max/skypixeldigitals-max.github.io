@@ -125,7 +125,7 @@ body {
   --text-body: 1rem;         /* 16 — all body copy */
   --text-lead: 1.25rem;      /* 20 — intro paragraphs, card titles */
   --text-title: 2rem;        /* 32 — sub-headings */
-  --text-display: 5.25rem;   /* 84 — section headings, ERA scale */
+  --text-display: 3.1rem;    /* ~50 — section headings: one or two lines, room to breathe */
 }
 
 /* One horizontal frame for the whole page, so columns line up between
@@ -138,7 +138,7 @@ body {
 }
 
 /* Three vertical rhythms only. */
-.section    { padding-block: 7.5rem; }   /* 120 — default */
+.section    { padding-block: 9rem; }     /* 144 — default */
 .section-lg { padding-block: 10rem; }    /* 160 — needs air */
 .section-sm { padding-block: 5rem; }     /* 80  — dense/utility */
 
@@ -164,7 +164,7 @@ body {
 .h-display {
   font-family: var(--font-display), Georgia, serif;
   font-size: var(--text-display);
-  line-height: 1.05;
+  line-height: 1.1;
   letter-spacing: -0.02em;
   font-weight: 400;
   text-transform: uppercase;
@@ -231,7 +231,7 @@ button:hover > .swap > span + span     { transform: translateY(0); }
    root is 16px so these are the only sizes that need their own values.
    ------------------------------------------------------------------ */
 @media (max-width: 767px) {
-  .h-display { font-size: 2.5rem; line-height: 1.08; }
+  .h-display { font-size: 2.15rem; line-height: 1.1; }
   .h-title   { font-size: 1.5rem; }
   .wrap      { padding-inline: 1.25rem; }
   .section    { padding-block: 4.5rem; }
@@ -253,3 +253,13 @@ html:not(.full-layout) footer {
 /* Jumping to a section (menu links, "Get an estimate", a shared #link) needs
    the real height of everything above it, so the first in-page jump adds
    .full-layout and the page lays out in full from then on (see Nav). */
+
+/* Section by section, gently: on larger screens the page settles onto the
+   start of a section when you stop scrolling near one. "proximity" (not
+   "mandatory") so sections taller than the screen still scroll freely and
+   nothing can be skipped. Phones keep ordinary scrolling. */
+@media (min-width: 768px) {
+  html { scroll-snap-type: y proximity; }
+  main > section,
+  footer { scroll-snap-align: start; }
+}

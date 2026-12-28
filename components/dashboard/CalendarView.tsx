@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Stay } from "@/lib/owner-sample";
-import { addDays, addMonths, dateFull, dateLabel, daysBetween, lkr, nightsOf, plural, totalOf, weekday } from "@/lib/owner-stats";
+import { addDays, addMonths, clashOf, dateFull, dateLabel, daysBetween, lkr, logged, newId, nightsOf, plural, totalOf, weekday } from "@/lib/owner-stats";
 import { PageHead, type ViewProps } from "./OwnerPortal";
 import { MonthPicker, primary, secondary, StageTag } from "./ui";
 
@@ -12,7 +12,7 @@ const lookOf = (s: Stay) =>
   : "bg-forest text-white";
 
 /** A month of stays drawn as bars, each running from midday on arrival to midday on departure. */
-export function CalendarView({ data, month, setMonth, onAdd }: ViewProps & { onAdd: (s: Stay) => void }) {
+export function CalendarView({ data, role, month, setMonth, update }: ViewProps) {
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const picked = data.stays.find((s) => s.id === open);
@@ -27,14 +27,14 @@ export function CalendarView({ data, month, setMonth, onAdd }: ViewProps & { onA
     <div>
       <PageHead title="Calendar">
         <MonthPicker month={month} first={data.firstMonth} last={data.lastMonth} onChange={go} />
-        <button type="button" aria-expanded={adding} onClick={() => setAdding((a) => !a)} className={primary}>Book your own stay</button>
+        <button type="button" aria-expanded={adding} onClick={() => setAdding((a) => !a)} className={primary}>{role === "team" ? "Hold dates for the owner" : "Book your own stay"}</button>
       </PageHead>
 
       {adding && (
         <OwnerStayForm
           data={data}
           onClose={() => setAdding(false)}
-          onAdd={(s) => { onAdd(s); setAdding(false); setMonth(s.checkIn.slice(0, 7)); setOpen(s.id); }}
+          onAdd={(s) => { update((d) => logged({ ...d, stays: [...d.stays, s].sort((a, b) => a.checkIn.localeCompare(b.checkIn)) }, "Bookings", `Owner stay added, ${dateLabel(s.checkIn)} – ${dateLabel(s.checkOut)}`)); setAdding(false); setMonth(s.checkIn.slice(0, 7)); setOpen(s.id); }}
         />
       )}
 
@@ -102,6 +102,7 @@ export function CalendarView({ data, month, setMonth, onAdd }: ViewProps & { onA
                 ["Total", picked.kind === "owner" ? "No charge" : lkr(totalOf(picked))],
               ].map(([k, v]) => <div key={k}><dt className="text-muted">{k}</dt><dd className="mt-1 font-semibold">{v}</dd></div>)}
             </dl>
+            {picked.remark && <p className="mt-4 border-t border-rule pt-4 text-sm">{picked.remark}</p>}
           </div>
         ) : (
           <p className="text-sm text-muted">Select a stay to see its details.</p>
@@ -128,13 +129,13 @@ function OwnerStayForm({ data, onAdd, onClose }: { data: ViewProps["data"]; onAd
         if (checkIn < data.today) return setError("The arrival date has already passed.");
         if (checkOut <= checkIn) return setError("The departure date must be after the arrival date.");
         if (checkOut > last) return setError(`Choose dates before ${dateFull(last)}.`);
-        const clash = data.stays.find((s) => s.checkIn < checkOut && checkIn < s.checkOut);
+        const clash = clashOf(data, checkIn, checkOut);
         if (clash) return setError(`${clash.guest} is booked ${dateLabel(clash.checkIn)} – ${dateLabel(clash.checkOut)}. Choose other dates.`);
-        onAdd({ id: `own-${checkIn}`, kind: "owner", guest: "Owner stay", guests: 0, channel: null, checkIn, checkOut, nightly: 0, status: "confirmed" });
+        onAdd({ id: newId(), kind: "owner", guest: "Owner stay", guests: 0, channel: null, checkIn, checkOut, nightly: 0, status: "confirmed", bookedOn: data.today, source: "leona" });
       }}
     >
-      <h2 className="text-base font-semibold">Book your own stay</h2>
-      <p className="mt-1 text-sm text-muted">Guests can’t book these dates. In this sample, the stay disappears when you reload.</p>
+      <h2 className="text-base font-semibold">Owner stay</h2>
+      <p className="mt-1 text-sm text-muted">These dates will show as taken on the calendar.</p>
       <div className="mt-4 flex flex-wrap items-end gap-4">
         <label className="text-sm font-medium max-md:w-full">Arrival<input type="date" name="in" min={data.today} max={last} className={field} /></label>
         <label className="text-sm font-medium max-md:w-full">Departure<input type="date" name="out" min={data.today} max={last} className={field} /></label>

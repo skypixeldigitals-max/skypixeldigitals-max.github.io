@@ -29,6 +29,12 @@ const TONES: Record<string, string> = {
   "In progress": "bg-[#f6ecd6] text-[#6d5220]",
   Done: "bg-[#e4efe9] text-[#1d5a43]",
   Planned: "bg-[#eeece8] text-[#4b534e]",
+  Good: "bg-[#e4efe9] text-[#1d5a43]",
+  "Keep an eye on": "bg-[#f6ecd6] text-[#6d5220]",
+  "Needs fixing": "bg-[#f8e4df] text-[#8c2f20]",
+  "Waiting for answer": "bg-[#f6ecd6] text-[#6d5220]",
+  Approved: "bg-[#e4efe9] text-[#1d5a43]",
+  Declined: "bg-[#eeece8] text-[#4b534e]",
 };
 export function Tag({ children }: { children: string }) {
   return <span className={`inline-block rounded px-2 py-1 text-xs font-semibold whitespace-nowrap ${TONES[children] ?? TONES.Planned}`}>{children}</span>;
@@ -55,7 +61,11 @@ const PATHS = {
   calendar: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
   bookings: "M5 7h14M5 12h14M5 17h9",
   statements: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5",
-  maintenance: "M14.5 6.5a4 4 0 0 0-5.3 5.1L4 16.8 7.2 20l5.2-5.2a4 4 0 0 0 5.1-5.3l-2.6 2.6-2.5-.5-.5-2.5z",
+  upkeep: "M14.5 6.5a4 4 0 0 0-5.3 5.1L4 16.8 7.2 20l5.2-5.2a4 4 0 0 0 5.1-5.3l-2.6 2.6-2.5-.5-.5-2.5z",
+  performance: "M5 20V11M12 20V4M19 20v-6",
+  messages: "M4 5h16v11H10l-4 4v-4H4z",
+  home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
+  more: "M5 7h14M5 12h14M5 17h14",
   left: "M15 5l-7 7 7 7",
   right: "M9 5l7 7-7 7",
 };
@@ -67,3 +77,11 @@ export function Icon({ name }: { name: IconName }) {
     </svg>
   );
 }
+
+export const linkStyle = "inline-flex min-h-11 items-center text-sm font-semibold text-forest underline-offset-4 hover:underline";
+export const input = "mt-1.5 block h-11 w-full rounded-md border border-[#b9b6af] bg-white px-3 text-base font-normal";
+export function Field({ label, className = "", children }: { label: string; className?: string; children: React.ReactNode }) {
+  return <label className={`block text-sm font-medium ${className}`}>{label}{children}</label>;
+}
+export const Count = ({ n }: { n: number }) =>
+  n ? <span className="grid h-5 min-w-5 place-items-center rounded-full bg-gold px-1 text-xs font-bold text-forest-deep">{n}<span className="sr-only"> new</span></span> : null;

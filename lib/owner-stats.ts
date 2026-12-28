@@ -1,4 +1,4 @@
-import type { Channel, OwnerData, Stay } from "./owner-sample";
+import type { Channel, OwnerData, Role, Stay, Topic, Update } from "./owner-sample";
 
 /** All date maths is on ISO days in UTC, so a viewer's time zone can't shift a stay. */
 const DAY = 86_400_000;
@@ -58,7 +58,7 @@ export function monthReport(data: OwnerData, month: string) {
       const gross = nights * s.nightly;
       return { stay: s, nights, gross, channelFee: Math.round(gross * data.channelFee[s.channel as Channel]) };
     });
-  const jobs = data.jobs.filter((j) => j.cost > 0 && j.date.startsWith(month));
+  const jobs = data.jobs.filter((j) => j.state === "done" && j.cost > 0 && j.date.startsWith(month));
   const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
   const gross = sum(lines.map((l) => l.gross));
   const channelFees = sum(lines.map((l) => l.channelFee));
@@ -96,3 +96,65 @@ export function statementCsv(data: OwnerData, month: string) {
   ];
   return rows.map((row) => row.map(cell).join(",")).join("\r\n");
 }
+
+export const CHANNELS: Channel[] = ["Airbnb", "Booking.com", "Direct"];
+const total = (list: number[]) => list.reduce((a, b) => a + b, 0);
+
+/** Where bookings came from across a run of months. Money and nights are counted by the night. */
+export function performance(data: OwnerData, months: string[]) {
+  const reports = months.map((month) => ({ month, lines: monthReport(data, month).lines }));
+  const lines = reports.flatMap((r) => r.lines);
+  const stays = [...new Set(lines.map((l) => l.stay))];
+  const gross = total(lines.map((l) => l.gross));
+  const channels = CHANNELS.map((channel) => {
+    const own = lines.filter((l) => l.stay.channel === channel);
+    const income = total(own.map((l) => l.gross));
+    const nights = total(own.map((l) => l.nights));
+    const fee = total(own.map((l) => l.channelFee));
+    return {
+      channel, income, nights, fee,
+      bookings: stays.filter((s) => s.channel === channel).length,
+      share: gross ? income / gross : 0,
+      average: nights ? Math.round(income / nights) : 0,
+    };
+  });
+  const lead = stays.map((s) => daysBetween(s.bookedOn, s.checkIn));
+  const buckets = ([["Under 2 weeks", 0, 14], ["2 to 4 weeks", 14, 28], ["1 to 2 months", 28, 60], ["Over 2 months", 60, Infinity]] as const)
+    .map(([label, from, to]) => ({ label, count: lead.filter((n) => n >= from && n < to).length }));
+  return {
+    gross, channels, buckets,
+    bookings: stays.length,
+    nights: total(lines.map((l) => l.nights)),
+    averageStay: stays.length ? total(stays.map(nightsOf)) / stays.length : 0,
+    averageLead: lead.length ? Math.round(total(lead) / lead.length) : 0,
+    byMonth: reports.map((r) => ({
+      month: r.month,
+      parts: CHANNELS.map((c) => total(r.lines.filter((l) => l.stay.channel === c).map((l) => l.gross))),
+    })),
+  };
+}
+
+/** The first stay already on any of these nights, if there is one. */
+export const clashOf = (data: OwnerData, checkIn: string, checkOut: string) =>
+  data.stays.find((s) => s.checkIn < checkOut && checkIn < s.checkOut);
+
+export const unread = (data: OwnerData, role: Role, topic: Topic) =>
+  data.messages.filter((m) => m.topic === topic).slice(data.seen[role][topic]).filter((m) => m.from !== role).length;
+export const unreadAll = (data: OwnerData, role: Role) =>
+  total((["management", "finance", "maintenance"] as const).map((t) => unread(data, role, t)));
+
+export const nextCheck = (data: OwnerData) =>
+  data.checks.filter((c) => c.state === "booked").sort((a, b) => a.date.localeCompare(b.date))[0];
+export const lastCheck = (data: OwnerData) =>
+  data.checks.filter((c) => c.state === "done").sort((a, b) => b.date.localeCompare(a.date))[0];
+export const waiting = (data: OwnerData) => data.approvals.filter((a) => a.state === "waiting");
+
+export const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+/** Adds a line to the owner's update feed. */
+export const logged = (data: OwnerData, area: Update["area"], text: string): OwnerData => ({
+  ...data, updates: [{ id: newId(), date: data.today, area, text }, ...data.updates],
+});
+export const inDays = (from: string, to: string) => {
+  const n = daysBetween(from, to);
+  return n === 0 ? "Today" : n === 1 ? "Tomorrow" : n < 0 ? `${plural(-n, "day")} overdue` : `In ${n} days`;
+};

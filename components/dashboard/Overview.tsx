@@ -1,11 +1,8 @@
-import { addMonths, dateLabel, lkr, monthReport, monthShort, monthsOf, monthLabel, nightsOf, plural } from "@/lib/owner-stats";
+import { addMonths, dateLabel, inDays, lkr, monthReport, monthShort, monthsOf, monthLabel, nextCheck, nightsOf, plural, unreadAll, waiting } from "@/lib/owner-stats";
 import { PageHead, type ViewProps } from "./OwnerPortal";
-import { Card, MonthPicker, StageTag, Tag } from "./ui";
-import { JOB_STATE } from "./Maintenance";
+import { Card, linkStyle as link, MonthPicker, StageTag } from "./ui";
 
-const link = "inline-flex min-h-11 items-center text-sm font-semibold text-forest underline-offset-4 hover:underline";
-
-export function Overview({ data, month, setMonth }: ViewProps) {
+export function Overview({ data, role, month, setMonth }: ViewProps) {
   const now = monthReport(data, month);
   const prevMonth = addMonths(month, -1);
   const prev = prevMonth >= data.firstMonth ? monthReport(data, prevMonth) : null;
@@ -13,7 +10,14 @@ export function Overview({ data, month, setMonth }: ViewProps) {
   const percent = (a: number, b?: number) => (b ? { n: Math.round(((a - b) / b) * 100), text: "%" } : null);
 
   const arrivals = data.stays.filter((s) => s.checkOut > data.today).slice(0, 5);
-  const jobs = data.jobs.filter((j) => j.state !== "done").sort((a, b) => a.date.localeCompare(b.date));
+  const next = nextCheck(data);
+  const open = waiting(data);
+  const chats = unreadAll(data, role);
+  const glance = [
+    { label: "Next check", value: next ? dateLabel(next.date) : "Not booked", detail: next ? `${inDays(data.today, next.date)} · ${next.title}` : "Leona will book one", to: "#upkeep" },
+    { label: role === "team" ? "Waiting for the owner" : "Needs your approval", value: open.length ? plural(open.length, "request") : "Nothing", detail: open.length ? lkr(open.reduce((a, b) => a + b.cost, 0)) + " in total" : "You’re up to date", to: "#upkeep" },
+    { label: "Messages", value: chats ? `${chats} new` : "None new", detail: "Management, finance, maintenance", to: "#messages" },
+  ];
   const tiles = [
     { label: "Your payout", value: lkr(now.payout), delta: percent(now.payout, prev?.payout) },
     { label: "Booking income", value: lkr(now.gross), delta: percent(now.gross, prev?.gross) },
@@ -26,6 +30,18 @@ export function Overview({ data, month, setMonth }: ViewProps) {
       <PageHead title="Overview">
         <MonthPicker month={month} first={data.firstMonth} last={data.lastMonth} onChange={setMonth} />
       </PageHead>
+
+      <ul className="mb-6 grid grid-cols-3 overflow-hidden rounded-lg border border-rule bg-white max-md:grid-cols-1">
+        {glance.map((n, k) => (
+          <li key={n.label} className={k ? "border-rule max-md:border-t md:border-l" : ""}>
+            <a href={n.to} className="block h-full p-5 hover:bg-paper max-md:p-4">
+              <span className="block text-sm text-muted">{n.label}</span>
+              <span className="mt-1 block text-lg font-semibold text-forest">{n.value}</span>
+              <span className="mt-1 block text-sm text-muted">{n.detail}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
 
       <Card>
         <dl className="grid grid-cols-4 max-lg:grid-cols-2">
@@ -51,18 +67,15 @@ export function Overview({ data, month, setMonth }: ViewProps) {
       )}
 
       <div className="mt-6 grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-6 max-lg:grid-cols-1">
-        <Card title="Booking income by month">
+        <Card title="Booking income by month" action={<a href="#performance" className={link}>See channels</a>}>
           <IncomeChart data={data} month={month} setMonth={setMonth} />
         </Card>
-        <Card title="Upkeep" action={<a href="#maintenance" className={link}>View all</a>}>
+        <Card title="Latest updates">
           <ul className="divide-y divide-rule px-5">
-            {jobs.map((j) => (
-              <li key={j.id} className="flex items-start justify-between gap-4 py-4">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold">{j.title}</p>
-                  <p className="mt-1 text-sm text-muted">{dateLabel(j.date)} · {j.note}</p>
-                </div>
-                <Tag>{JOB_STATE[j.state]}</Tag>
+            {data.updates.slice(0, 5).map((u) => (
+              <li key={u.id} className="grid grid-cols-[4rem_minmax(0,1fr)] gap-3 py-3.5 text-sm">
+                <span className="text-muted">{dateLabel(u.date)}</span>
+                <span>{u.text}</span>
               </li>
             ))}
           </ul>
@@ -86,7 +99,7 @@ export function Overview({ data, month, setMonth }: ViewProps) {
 }
 
 /** One bar per month; the chosen month is solid. Clicking a bar moves the whole page to it. */
-function IncomeChart({ data, month, setMonth }: ViewProps) {
+function IncomeChart({ data, month, setMonth }: Pick<ViewProps, "data" | "month" | "setMonth">) {
   const rows = monthsOf(data).map((m) => ({ m, r: monthReport(data, m) }));
   const step = 200_000;
   const top = Math.max(step, Math.ceil(Math.max(...rows.map((x) => x.r.gross)) / step) * step);

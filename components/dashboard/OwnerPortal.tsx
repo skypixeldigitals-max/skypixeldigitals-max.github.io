@@ -1,90 +1,162 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { brand } from "@/lib/content";
-import type { OwnerData, Stay } from "@/lib/owner-sample";
+import type { OwnerData, Role, Topic } from "@/lib/owner-sample";
+import { unreadAll, waiting } from "@/lib/owner-stats";
 import { Bookings } from "./Bookings";
 import { CalendarView } from "./CalendarView";
-import { Maintenance } from "./Maintenance";
+import { Messages } from "./Messages";
 import { Overview } from "./Overview";
+import { Performance } from "./Performance";
 import { Statements } from "./Statements";
-import { Icon } from "./ui";
+import { usePortal, type Change } from "./store";
+import { TeamHome } from "./TeamHome";
+import { Count, Icon } from "./ui";
+import { Upkeep } from "./Upkeep";
 
 const PAGES = [
+  ["home", "All villas"],
   ["overview", "Overview"],
+  ["performance", "Performance"],
   ["calendar", "Calendar"],
   ["bookings", "Bookings"],
+  ["upkeep", "Upkeep"],
+  ["messages", "Messages"],
   ["statements", "Statements"],
-  ["maintenance", "Maintenance"],
 ] as const;
 export type Page = (typeof PAGES)[number][0];
-export type ViewProps = { data: OwnerData; month: string; setMonth: (m: string) => void };
+/** On a phone these sit in the bottom bar; the rest are under More. */
+const BAR: Record<Role, Page[]> = {
+  owner: ["overview", "calendar", "upkeep", "messages"],
+  team: ["home", "bookings", "upkeep", "messages"],
+};
+
+export type ViewProps = {
+  data: OwnerData;
+  role: Role;
+  month: string;
+  setMonth: (m: string) => void;
+  update: (change: Change) => void;
+  /** Opens a chat with the message already started. */
+  ask: (topic: Topic, text: string) => void;
+  draft: { topic: Topic; text: string } | null;
+};
 
 const CHAT = brand.whatsapp.split("?")[0];
 
-export function OwnerPortal({ data: source }: { data: OwnerData }) {
-  const [page, setPage] = useState<Page>("overview");
-  const [month, setMonth] = useState(source.today.slice(0, 7));
-  const [added, setAdded] = useState<Stay[]>([]);
-  const data = { ...source, stays: [...source.stays, ...added].sort((a, b) => a.checkIn.localeCompare(b.checkIn)) };
+export function OwnerPortal({ role }: { role: Role }) {
+  const { all, update, reset } = usePortal();
+  const [id, setId] = useState(all[0].id);
+  const data = all.find((p) => p.id === id) ?? all[0];
+  const start: Page = role === "team" ? "home" : "overview";
+  const pages = PAGES.filter(([p]) => role === "team" || p !== "home");
+  const [page, setPage] = useState<Page>(start);
+  const [month, setMonth] = useState(data.today.slice(0, 7));
+  const [more, setMore] = useState(false);
+  const [draft, setDraft] = useState<ViewProps["draft"]>(null);
 
   // The page lives in the address (#calendar), so Back, reload and shared links work.
   useEffect(() => {
-    const read = () => {
-      const id = location.hash.slice(1);
-      setPage(PAGES.find(([p]) => p === id)?.[0] ?? "overview");
+    const go = () => {
+      const hash = location.hash.slice(1);
+      setPage(PAGES.find(([p]) => p === hash && (role === "team" || p !== "home"))?.[0] ?? start);
+      setMore(false);
+      if (hash !== "messages") setDraft(null);
       window.scrollTo({ top: 0, behavior: "instant" });
     };
-    read();
-    window.addEventListener("hashchange", read);
-    return () => window.removeEventListener("hashchange", read);
-  }, []);
+    go();
+    window.addEventListener("hashchange", go);
+    return () => window.removeEventListener("hashchange", go);
+  }, [role, start]);
 
-  const view = { data, month, setMonth };
+  const badge = (p: Page) =>
+    p === "messages" ? unreadAll(data, role) : p === "upkeep" && role === "owner" ? waiting(data).length : 0;
+  const change = useCallback((fn: Change) => update(id, fn), [update, id]);
+  const ask: ViewProps["ask"] = (topic, text) => { setDraft({ topic, text }); location.hash = "messages"; };
+  const view: ViewProps = { data, role, month, setMonth, update: change, ask, draft };
+  const inBar = BAR[role].includes(page);
+  const barItem = "relative flex min-h-14 flex-col items-center justify-center gap-1 text-[0.6875rem]";
+
   return (
     <div data-portal className="min-h-screen bg-paper text-ink md:grid md:grid-cols-[15rem_minmax(0,1fr)] print:block print:bg-white">
-      <aside className="flex flex-col bg-forest-deep text-white md:sticky md:top-0 md:h-screen print:hidden">
+      <aside className="flex flex-col bg-forest-deep text-white md:sticky md:top-0 md:h-screen md:overflow-y-auto print:hidden">
         <a href="/" className="flex min-h-16 items-center gap-3 px-5 font-semibold md:min-h-20">
           <img src="/brand/logo-shield.webp" alt="" width={257} height={182} className="h-7 w-auto brightness-0 invert" />
           Leona Properties
         </a>
-        <nav
-          aria-label="Owner portal"
-          className="max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:grid max-md:grid-cols-5 max-md:border-t max-md:border-white/15 max-md:bg-forest-deep max-md:pb-[env(safe-area-inset-bottom)] md:mt-2 md:space-y-1 md:px-3"
-        >
-          {PAGES.map(([id, label]) => (
+        <nav aria-label={role === "team" ? "Leona team" : "Owner portal"} className="mt-2 space-y-1 px-3 max-md:hidden">
+          {pages.map(([p, label]) => (
             <a
-              key={id}
-              href={`#${id}`}
-              aria-current={page === id ? "page" : undefined}
-              className={`flex items-center transition-colors max-md:min-h-14 max-md:flex-col max-md:justify-center max-md:gap-1 max-md:text-[0.625rem] md:min-h-11 md:gap-3 md:rounded-md md:px-3 md:text-sm ${
-                page === id ? "font-semibold text-gold-bright md:bg-white/10 md:text-white" : "font-medium text-white/75 hover:text-white md:hover:bg-white/5"
-              }`}
+              key={p}
+              href={`#${p}`}
+              aria-current={page === p ? "page" : undefined}
+              className={`flex min-h-11 items-center gap-3 rounded-md px-3 text-sm transition-colors ${page === p ? "bg-white/10 font-semibold" : "font-medium text-white/75 hover:bg-white/5 hover:text-white"}`}
             >
-              <Icon name={id} />
-              {label}
+              <Icon name={p} />
+              <span className="flex-1">{label}</span>
+              <Count n={badge(p)} />
             </a>
           ))}
         </nav>
         <div className="mt-auto border-t border-white/15 p-5 text-sm max-md:hidden">
-          <p className="text-white/70">Questions about your villa?</p>
-          <a href={CHAT} target="_blank" rel="noopener" className="mt-1 inline-flex min-h-11 items-center font-semibold underline underline-offset-4 hover:text-gold-bright">
-            Message Leona
-          </a>
+          {role === "owner" ? (
+            <>
+              <p className="text-white/70">Something urgent?</p>
+              <a href={CHAT} target="_blank" rel="noopener" className="mt-1 inline-flex min-h-11 items-center font-semibold underline underline-offset-4 hover:text-gold-bright">WhatsApp Leona</a>
+            </>
+          ) : (
+            <button type="button" onClick={reset} className="min-h-11 cursor-pointer font-semibold underline underline-offset-4 hover:text-gold-bright">Reset sample data</button>
+          )}
         </div>
       </aside>
 
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-white/15 bg-forest-deep pb-[env(safe-area-inset-bottom)] text-white md:hidden print:hidden">
+        {more && (
+          <div id="more-pages" className="border-b border-white/15 p-2">
+            {pages.filter(([p]) => !BAR[role].includes(p)).map(([p, label]) => (
+              <a key={p} href={`#${p}`} onClick={() => setMore(false)} aria-current={page === p ? "page" : undefined} className={`flex min-h-12 items-center gap-3 px-4 text-sm font-semibold ${page === p ? "text-gold-bright" : ""}`}>
+                <Icon name={p} />{label}
+              </a>
+            ))}
+          </div>
+        )}
+        <div className="grid grid-cols-5">
+          {pages.filter(([p]) => BAR[role].includes(p)).map(([p, label]) => (
+            <a key={p} href={`#${p}`} aria-current={page === p ? "page" : undefined} className={`${barItem} ${page === p ? "font-semibold text-gold-bright" : "font-medium text-white/80"}`}>
+              <Icon name={p} />{label}
+              <span className="absolute top-1 left-1/2 ml-2"><Count n={badge(p)} /></span>
+            </a>
+          ))}
+          <button type="button" aria-expanded={more} aria-controls="more-pages" onClick={() => setMore((m) => !m)} className={`${barItem} cursor-pointer ${more || !inBar ? "font-semibold text-gold-bright" : "font-medium text-white/80"}`}>
+            <Icon name="more" />More
+          </button>
+        </div>
+      </nav>
+
       <div data-tone="light" className="min-w-0">
-        <header className="flex min-h-16 flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-rule bg-white px-8 py-3 text-sm max-md:px-4 print:hidden">
-          <p><span className="font-semibold">{data.villa}</span> <span className="text-muted">· {data.owner}</span></p>
-          <p className="rounded bg-[#f6ecd6] px-2 py-1 text-xs font-semibold text-[#6d5220]">Sample data</p>
+        <header className="flex min-h-16 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-rule bg-white px-8 py-2 text-sm max-md:px-4 print:hidden">
+          {role === "team" ? (
+            <label className="flex items-center gap-3 font-medium">
+              Villa
+              <select value={data.id} onChange={(e) => setId(e.target.value)} className="h-11 rounded-md border border-[#cfccc5] bg-white px-3 text-base">
+                {all.map((p) => <option key={p.id} value={p.id}>{p.villa}</option>)}
+              </select>
+            </label>
+          ) : (
+            <p><span className="font-semibold">{data.villa}</span> <span className="text-muted">· {data.owner}</span></p>
+          )}
+          <p className="rounded bg-[#f6ecd6] px-2 py-1 text-xs font-semibold text-[#6d5220]">{role === "team" ? "Leona team · sample data" : "Sample data"}</p>
         </header>
         <main id="main" className="mx-auto max-w-[76rem] px-8 pt-8 pb-16 max-md:px-4 max-md:pt-6 max-md:pb-28 print:p-0">
+          {page === "home" && <TeamHome all={all} open={(villa, to) => { setId(villa); location.hash = to; }} />}
           {page === "overview" && <Overview {...view} />}
-          {page === "calendar" && <CalendarView {...view} onAdd={(s) => setAdded((a) => [...a, s])} />}
-          {page === "bookings" && <Bookings data={data} />}
+          {page === "performance" && <Performance data={data} />}
+          {page === "calendar" && <CalendarView key={data.id} {...view} />}
+          {page === "bookings" && <Bookings key={data.id} {...view} />}
+          {page === "upkeep" && <Upkeep key={data.id} {...view} />}
+          {page === "messages" && <Messages key={data.id} {...view} />}
           {page === "statements" && <Statements {...view} />}
-          {page === "maintenance" && <Maintenance data={data} />}
         </main>
       </div>
     </div>

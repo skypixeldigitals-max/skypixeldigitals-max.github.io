@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { brand } from "@/lib/content";
 import type { OwnerData, Role, Topic } from "@/lib/owner-sample";
+import { supabase } from "@/lib/supabase";
 import { unreadAll, waiting } from "@/lib/owner-stats";
 import { Bookings } from "./Bookings";
 import { CalendarView } from "./CalendarView";
@@ -45,8 +46,24 @@ export type ViewProps = {
 
 const CHAT = brand.whatsapp.split("?")[0];
 
+/** Waits for the login check and the first load, then shows the portal. */
 export function OwnerPortal({ role }: { role: Role }) {
-  const { all, update, reset } = usePortal();
+  const { all, update, problem } = usePortal(role);
+  if (all?.length) return <Portal role={role} all={all} update={update} problem={problem} />;
+  return (
+    <main className="grid min-h-screen place-items-center bg-paper p-6 text-center text-ink">
+      <div role="status">
+        <p>{problem || (all ? "There are no villas on this login yet. Message Leona and we’ll sort it out." : "Loading your dashboard…")}</p>
+        {(problem || all) && <button type="button" onClick={signOut} className="mt-2 min-h-11 cursor-pointer font-semibold underline underline-offset-4">Sign out</button>}
+      </div>
+    </main>
+  );
+}
+
+/** Signs out this device only. */
+const signOut = () => supabase.auth.signOut({ scope: "local" });
+
+function Portal({ role, all, update, problem }: { role: Role; all: OwnerData[]; update: (id: string, change: Change) => void; problem: string }) {
   const [id, setId] = useState(all[0].id);
   const data = all.find((p) => p.id === id) ?? all[0];
   const start: Page = role === "team" ? "home" : "overview";
@@ -100,14 +117,13 @@ export function OwnerPortal({ role }: { role: Role }) {
           ))}
         </nav>
         <div className="mt-auto border-t border-white/15 p-5 text-sm max-md:hidden">
-          {role === "owner" ? (
+          {role === "owner" && (
             <>
               <p className="text-white/70">Something urgent?</p>
               <a href={CHAT} target="_blank" rel="noopener" className="mt-1 inline-flex min-h-11 items-center font-semibold underline underline-offset-4 hover:text-gold-bright">WhatsApp Leona</a>
             </>
-          ) : (
-            <button type="button" onClick={reset} className="min-h-11 cursor-pointer font-semibold underline underline-offset-4 hover:text-gold-bright">Reset sample data</button>
           )}
+          <button type="button" onClick={signOut} className="block min-h-11 cursor-pointer font-semibold underline underline-offset-4 hover:text-gold-bright">Sign out</button>
         </div>
       </aside>
 
@@ -119,6 +135,7 @@ export function OwnerPortal({ role }: { role: Role }) {
                 <Icon name={p} />{label}
               </a>
             ))}
+            <button type="button" onClick={signOut} className="min-h-12 w-full cursor-pointer px-4 text-left text-sm font-semibold">Sign out</button>
           </div>
         )}
         <div className="grid grid-cols-5">
@@ -136,7 +153,7 @@ export function OwnerPortal({ role }: { role: Role }) {
 
       <div data-tone="light" className="min-w-0">
         <header className="flex min-h-16 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-rule bg-white px-8 py-2 text-sm max-md:px-4 print:hidden">
-          {role === "team" ? (
+          {role === "team" || all.length > 1 ? (
             <label className="flex items-center gap-3 font-medium">
               Villa
               <select value={data.id} onChange={(e) => setId(e.target.value)} className="h-11 rounded-md border border-[#cfccc5] bg-white px-3 text-base">
@@ -146,9 +163,10 @@ export function OwnerPortal({ role }: { role: Role }) {
           ) : (
             <p><span className="font-semibold">{data.villa}</span> <span className="text-muted">· {data.owner}</span></p>
           )}
-          <p className="rounded bg-[#f6ecd6] px-2 py-1 text-xs font-semibold text-[#6d5220]">{role === "team" ? "Leona team · sample data" : "Sample data"}</p>
+          <p className="flex items-center gap-3 text-xs font-semibold text-muted">{role === "team" && "Leona team"}{data.sample && <span className="rounded bg-[#f6ecd6] px-2 py-1 text-[#6d5220]">Sample data</span>}</p>
         </header>
         <main id="main" className="mx-auto max-w-[76rem] px-8 pt-8 pb-16 max-md:px-4 max-md:pt-6 max-md:pb-28 print:p-0">
+          {problem && <p role="alert" className="mb-6 rounded-md border border-[#e3b7ae] bg-[#fbeeeb] px-4 py-3 text-sm font-semibold text-[#8c2f21] print:hidden">{problem}</p>}
           {page === "home" && <TeamHome all={all} open={(villa, to) => { setId(villa); location.hash = to; }} />}
           {page === "overview" && <Overview {...view} />}
           {page === "performance" && <Performance data={data} />}

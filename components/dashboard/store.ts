@@ -1,49 +1,93 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { samplePortal, type OwnerData } from "@/lib/owner-sample";
-
-/**
- * Stand-in for the real database. Both sides of the portal read and write one
- * copy in this browser, so a change made in the team view shows in the owner
- * view, even in another tab. Nothing leaves the device. When there is a real
- * backend, this file is the part that gets replaced.
- */
-const KEY = "leona-portal-sample-v1";
-
-const read = (): OwnerData[] => {
-  try {
-    const saved = localStorage.getItem(KEY);
-    return saved ? (JSON.parse(saved) as OwnerData[]) : samplePortal;
-  } catch {
-    return samplePortal;
-  }
-};
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { OwnerData, Role } from "@/lib/owner-sample";
+import { HOME, myRole, supabase } from "@/lib/supabase";
 
 export type Change = (data: OwnerData) => OwnerData;
+type Row = { id: string; version: number; doc: OwnerData };
 
-export function usePortal() {
-  const [all, setAll] = useState(samplePortal);
+const colomboToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Colombo" }).format(new Date());
+/** The saved record holds an old `today`; the pages need the real one. */
+const fresh = (r: Row): Row => ({ ...r, doc: { ...r.doc, today: colomboToday() } });
+
+async function fetchRows(): Promise<Row[]> {
+  const { data, error } = await supabase.from("villas").select("id, version, doc").order("id");
+  if (error) throw error;
+  return (data as Row[]).map(fresh);
+}
+
+/**
+ * The villas this login may see. A change shows at once, then goes to the
+ * database, which checks it and returns the saved record. New data is picked
+ * up every 20 seconds while the page is in view.
+ */
+export function usePortal(role: Role) {
+  const [all, setAll] = useState<OwnerData[] | null>(null);
+  const [problem, setProblem] = useState("");
+  const rows = useRef<Row[]>([]);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const pending = useRef(0);
+
+  const show = useCallback((next: Row[]) => {
+    rows.current = next;
+    setAll(next.map((r) => r.doc));
+  }, []);
 
   useEffect(() => {
-    const load = () => setAll(read());
-    load();
-    const other = (e: StorageEvent) => { if (e.key === KEY || e.key === null) load(); };
-    window.addEventListener("storage", other);
-    return () => window.removeEventListener("storage", other);
-  }, []);
+    let live = true;
+    const load = async () => {
+      if (pending.current) return;
+      const next = await fetchRows();
+      if (live && !pending.current) show(next);
+    };
+    const refresh = () => { if (!document.hidden) load().catch(() => {}); };
+    (async () => {
+      const { data } = await supabase.auth.getSession();
+      if (!data.session) return location.replace("/login/");
+      const mine = await myRole();
+      if (!live) return;
+      if (!mine) return location.replace("/login/#no-access");
+      if (mine !== role) return location.replace(HOME[mine]);
+      await load();
+    })().catch(() => live && setProblem("We couldn’t load the dashboard. Check your connection and reload the page."));
+    const timer = setInterval(() => { if (rows.current.length) refresh(); }, 20_000);
+    document.addEventListener("visibilitychange", refresh);
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => { if (event === "SIGNED_OUT") location.replace("/login/"); });
+    return () => {
+      live = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      sub.subscription.unsubscribe();
+    };
+  }, [role, show]);
 
-  // Starts from what is stored, not what is on screen, so two open tabs don't undo each other.
   const update = useCallback((id: string, change: Change) => {
-    const next = read().map((p) => (p.id === id ? change(p) : p));
-    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* private mode: keep it on screen only */ }
-    setAll(next);
-  }, []);
+    setProblem("");
+    setAll((now) => now && now.map((d) => (d.id === id ? change(d) : d)));
+    pending.current++;
+    // One save at a time, each applied to the latest saved record.
+    queue.current = queue.current.then(async () => {
+      try {
+        for (let attempt = 0; ; attempt++) {
+          const row = rows.current.find((r) => r.id === id)!;
+          const { data, error } = await supabase.rpc("save_villa", { villa: id, based_on: row.version, new_doc: change(row.doc) });
+          if (!error) {
+            const saved = fresh({ id, ...(data as Omit<Row, "id">[])[0] });
+            rows.current = rows.current.map((r) => (r.id === id ? saved : r));
+            break;
+          }
+          // Someone else saved first: take their version and apply this change on top.
+          if (error.message !== "stale" || attempt === 3) throw error;
+          rows.current = await fetchRows();
+        }
+      } catch (e) {
+        const { code, message } = e as { code?: string; message?: string };
+        setProblem(code === "22023" && message ? message : "Your last change wasn’t saved. Check your connection and try again.");
+      }
+      if (--pending.current === 0) show(rows.current);
+    });
+  }, [show]);
 
-  const reset = useCallback(() => {
-    try { localStorage.removeItem(KEY); } catch { /* nothing stored */ }
-    setAll(samplePortal);
-  }, []);
-
-  return { all, update, reset };
+  return { all, update, problem };
 }

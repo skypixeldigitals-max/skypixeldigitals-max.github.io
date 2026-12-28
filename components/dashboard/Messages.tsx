@@ -22,9 +22,13 @@ export function Messages({ data, role, update, draft }: ViewProps) {
   const [, name, about] = TOPICS.find(([t]) => t === topic)!;
 
   // Opening a chat marks it as read; so does a message arriving while it is open.
+  const marked = useRef("");
   useEffect(() => {
-    if (fresh) update((d) => ({ ...d, seen: { ...d.seen, [role]: { ...d.seen[role], [topic]: d.messages.filter((m) => m.topic === topic).length } } }));
-  }, [fresh, topic, role, update]);
+    const key = `${topic}:${thread.length}`;
+    if (!fresh || marked.current === key) return;
+    marked.current = key; // one try per new message, so a failed save can’t loop
+    update((d) => ({ ...d, seen: { ...d.seen, [role]: { ...d.seen[role], [topic]: d.messages.filter((m) => m.topic === topic).length } } }));
+  }, [fresh, topic, thread.length, role, update]);
   useEffect(() => { if (end.current) end.current.scrollTop = end.current.scrollHeight; }, [thread.length, topic]);
 
   const send = () => {

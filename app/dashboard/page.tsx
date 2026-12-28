@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 };
 
-/** Runs on sample data until there are owner logins and a live source. */
+/** For owner logins. Anyone else is sent to /login/ or to the team view. */
 export default function Dashboard() {
   return <OwnerPortal role="owner" />;
 }

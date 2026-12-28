@@ -20,6 +20,15 @@ export function WhatsAppIcon({ className = "h-5 w-5" }: { className?: string }) 
   );
 }
 
+export function PersonIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" aria-hidden>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" />
+    </svg>
+  );
+}
+
 /**
  * ERA's chrome: rotating mark top-left, serif primary top-right with tracked
  * secondaries. Phones get a menu button instead of the secondaries.
@@ -108,7 +117,7 @@ export function Nav() {
       {/* ---- top-right: serif primary, tracked secondaries ---- */}
       <nav
         aria-label="Primary"
-        className={`pointer-events-auto absolute right-[3.5vw] z-10 flex text-white transition-all duration-300 max-md:right-4 max-md:flex-row max-md:items-center max-md:gap-4 ${
+        className={`pointer-events-auto absolute right-[3.5vw] z-10 flex text-white transition-all duration-300 max-md:right-4 max-md:flex-row max-md:items-center max-md:gap-2 ${
           past
             ? "top-0 h-[5.5rem] flex-row items-center gap-8 max-md:h-[4.5rem]"
             : "top-8 flex-col items-end gap-3 max-md:top-4"
@@ -134,7 +143,13 @@ export function Nav() {
           <a href="#contact" className="inline-flex min-h-11 items-center transition-opacity hover:opacity-70">
             Contact
           </a>
+          <a href="/login/" className="inline-flex min-h-11 items-center gap-2 transition-opacity hover:opacity-70">
+            <PersonIcon className="h-4 w-4" /> Login
+          </a>
         </div>
+        <a href="/login/" aria-label="Login" className="grid h-11 w-11 place-items-center max-[359px]:hidden md:hidden">
+          <PersonIcon className="h-6 w-6" />
+        </a>
         <button
           type="button"
           aria-label={menu ? "Close menu" : "Open menu"}
@@ -170,6 +185,11 @@ export function Nav() {
               </a>
             </li>
           ))}
+          <li>
+            <a href="/login/" className="flex items-center gap-3 border-b border-white/15 py-4 font-display text-[1.75rem] leading-none">
+              <PersonIcon className="h-6 w-6" /> Login
+            </a>
+          </li>
         </ul>
         <div className="mt-8 flex gap-3" onClick={(e) => e.stopPropagation()}>
           <a href={brand.phoneHref} className="flex h-12 flex-1 items-center justify-center rounded-sm border border-white/40 text-[0.72rem] font-semibold tracking-[0.2em] uppercase">

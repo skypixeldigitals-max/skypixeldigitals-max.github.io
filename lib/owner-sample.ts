@@ -73,6 +73,8 @@ export type OwnerData = {
   villa: string;
   /** The day the portal treats as today. */
   today: string;
+  /** Set on made-up villas, so the portal can say so. */
+  sample?: boolean;
   /** Months the owner can page through, YYYY-MM. */
   firstMonth: string;
   lastMonth: string;
@@ -272,4 +274,4 @@ const secondVilla: OwnerData = {
 };
 
 /** The first villa is the one the owner side shows. */
-export const samplePortal: OwnerData[] = [sampleVilla, secondVilla];
+export const samplePortal: OwnerData[] = [sampleVilla, secondVilla].map((v) => ({ ...v, sample: true }));

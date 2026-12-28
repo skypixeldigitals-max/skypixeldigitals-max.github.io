@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** The Leona side of the owner portal. Sample data only: it has no login yet. */
+/** For Leona admin logins. Anyone else is sent to /login/ or to the owner view. */
 export default function TeamDashboard() {
   return <OwnerPortal role="team" />;
 }

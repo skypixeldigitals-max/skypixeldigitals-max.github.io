@@ -15,6 +15,7 @@ import { usePortal, type Change } from "./store";
 import { TeamHome } from "./TeamHome";
 import { Count, Icon } from "./ui";
 import { Upkeep } from "./Upkeep";
+import { VillaDetails } from "./VillaDetails";
 
 const PAGES = [
   ["home", "All villas"],
@@ -25,8 +26,11 @@ const PAGES = [
   ["upkeep", "Upkeep"],
   ["messages", "Messages"],
   ["statements", "Statements"],
+  ["details", "Villa details"],
 ] as const;
 export type Page = (typeof PAGES)[number][0];
+/** Pages only the team has. */
+const TEAM_ONLY: Page[] = ["home", "details"];
 /** On a phone these sit in the bottom bar; the rest are under More. */
 const BAR: Record<Role, Page[]> = {
   owner: ["overview", "calendar", "upkeep", "messages"],
@@ -48,8 +52,8 @@ const CHAT = brand.whatsapp.split("?")[0];
 
 /** Waits for the login check and the first load, then shows the portal. */
 export function OwnerPortal({ role }: { role: Role }) {
-  const { all, update, problem } = usePortal(role);
-  if (all?.length) return <Portal role={role} all={all} update={update} problem={problem} />;
+  const { all, update, addVilla, problem } = usePortal(role);
+  if (all?.length) return <Portal role={role} all={all} update={update} addVilla={addVilla} problem={problem} />;
   return (
     <main className="grid min-h-screen place-items-center bg-paper p-6 text-center text-ink">
       <div role="status">
@@ -63,11 +67,11 @@ export function OwnerPortal({ role }: { role: Role }) {
 /** Signs out this device only. */
 const signOut = () => supabase.auth.signOut({ scope: "local" });
 
-function Portal({ role, all, update, problem }: { role: Role; all: OwnerData[]; update: (id: string, change: Change) => void; problem: string }) {
+function Portal({ role, all, update, addVilla, problem }: { role: Role; all: OwnerData[]; update: (id: string, change: Change) => void; addVilla: (villa: OwnerData) => Promise<void>; problem: string }) {
   const [id, setId] = useState(all[0].id);
   const data = all.find((p) => p.id === id) ?? all[0];
   const start: Page = role === "team" ? "home" : "overview";
-  const pages = PAGES.filter(([p]) => role === "team" || p !== "home");
+  const pages = PAGES.filter(([p]) => role === "team" || !TEAM_ONLY.includes(p));
   const [page, setPage] = useState<Page>(start);
   const [month, setMonth] = useState(data.today.slice(0, 7));
   const [more, setMore] = useState(false);
@@ -77,7 +81,7 @@ function Portal({ role, all, update, problem }: { role: Role; all: OwnerData[]; 
   useEffect(() => {
     const go = () => {
       const hash = location.hash.slice(1);
-      setPage(PAGES.find(([p]) => p === hash && (role === "team" || p !== "home"))?.[0] ?? start);
+      setPage(PAGES.find(([p]) => p === hash && (role === "team" || !TEAM_ONLY.includes(p)))?.[0] ?? start);
       setMore(false);
       if (hash !== "messages") setDraft(null);
       window.scrollTo({ top: 0, behavior: "instant" });
@@ -167,14 +171,15 @@ function Portal({ role, all, update, problem }: { role: Role; all: OwnerData[]; 
         </header>
         <main id="main" className="mx-auto max-w-[76rem] px-8 pt-8 pb-16 max-md:px-4 max-md:pt-6 max-md:pb-28 print:p-0">
           {problem && <p role="alert" className="mb-6 rounded-md border border-[#e3b7ae] bg-[#fbeeeb] px-4 py-3 text-sm font-semibold text-[#8c2f21] print:hidden">{problem}</p>}
-          {page === "home" && <TeamHome all={all} open={(villa, to) => { setId(villa); location.hash = to; }} />}
+          {page === "home" && <TeamHome all={all} addVilla={addVilla} open={(villa, to) => { setId(villa); location.hash = to; }} />}
           {page === "overview" && <Overview {...view} />}
           {page === "performance" && <Performance data={data} />}
           {page === "calendar" && <CalendarView key={data.id} {...view} />}
           {page === "bookings" && <Bookings key={data.id} {...view} />}
           {page === "upkeep" && <Upkeep key={data.id} {...view} />}
           {page === "messages" && <Messages key={data.id} {...view} />}
-          {page === "statements" && <Statements {...view} />}
+          {page === "statements" && <Statements key={data.id} {...view} />}
+          {page === "details" && <VillaDetails key={data.id} {...view} />}
         </main>
       </div>
     </div>

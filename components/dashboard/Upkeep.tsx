@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Approval, Check, Job } from "@/lib/owner-sample";
-import { dateFull, dateLabel, inDays, lastCheck, lkr, logged, newId, nextCheck, waiting } from "@/lib/owner-stats";
+import { dateFull, dateLabel, inDays, lastCheck, lkr, logged, monthLabel, newId, nextCheck, waiting } from "@/lib/owner-stats";
 import { PageHead, type ViewProps } from "./OwnerPortal";
 import { Card, Field, input, linkStyle, primary, secondary, Tag } from "./ui";
 
@@ -82,7 +82,7 @@ export function Upkeep({ data, role, update, ask }: ViewProps) {
       {(["active", "planned", "done"] as const).map((state) => (
         <Card key={state} title={state === "done" ? "Completed work" : state === "active" ? "In progress" : "Planned"} className="mt-6">
           <ul className="divide-y divide-rule px-5">
-            {jobs(state).map((j) => <Task key={j.id} job={j} team={team} update={update} />)}
+            {jobs(state).map((j) => <Task key={j.id + j.state} job={j} data={data} team={team} update={update} />)}
             {!jobs(state).length && <li className="py-5 text-sm text-muted">Nothing here right now.</li>}
           </ul>
         </Card>
@@ -140,7 +140,7 @@ function Waiting({ approval: a, team, update, ask }: { approval: Approval; team:
   );
 }
 
-function Task({ job: j, team, update }: { job: Job; team: boolean } & Pick<ViewProps, "update">) {
+function Task({ job: j, data, team, update }: { job: Job; team: boolean } & Pick<ViewProps, "data" | "update">) {
   const [closing, setClosing] = useState(false);
   const [error, setError] = useState("");
   const set = (change: Partial<Job>, text: string) =>
@@ -158,20 +158,28 @@ function Task({ job: j, team, update }: { job: Job; team: boolean } & Pick<ViewP
           <button type="button" onClick={() => setClosing(true)} className={secondary}>Mark done</button>
         </div>
       )}
+      {team && j.state === "done" && !closing && !data.statements?.[j.date.slice(0, 7)] && (
+        <button type="button" onClick={() => setClosing(true)} className={`${linkStyle} cursor-pointer`}>Change cost or date<span className="sr-only"> of {j.title}</span></button>
+      )}
       {closing && (
         <form
           noValidate
           className="mt-3 flex flex-wrap items-end gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            const raw = String(new FormData(e.currentTarget).get("cost")).trim();
+            const f = new FormData(e.currentTarget);
+            const [raw, date] = [String(f.get("cost")).trim(), String(f.get("date"))];
             const cost = Number(raw);
             if (!raw || !Number.isFinite(cost) || cost < 0) return setError("Enter the final cost, or 0 if it was free.");
-            update((d) => logged({ ...d, jobs: d.jobs.map((x) => (x.id === j.id ? { ...x, state: "done", cost, date: d.today } : x)) }, "Upkeep", `${j.title}: finished`));
+            if (!date || date > data.today) return setError("Choose the day it was finished, up to today.");
+            if (data.statements?.[date.slice(0, 7)]) return setError(`The ${monthLabel(date.slice(0, 7))} statement is locked. Choose a later date, or reopen it first.`);
+            update((d) => logged({ ...d, jobs: d.jobs.map((x) => (x.id === j.id ? { ...x, state: "done", cost, date } : x)) }, "Upkeep", j.state === "done" ? `${j.title}: cost or date corrected` : `${j.title}: finished`));
+            setClosing(false);
           }}
         >
-          <Field label="Final cost (LKR)" className="w-44"><input name="cost" type="number" min={0} inputMode="numeric" className={input} /></Field>
-          <button type="submit" className={primary}>Save as done</button>
+          <Field label="Final cost (LKR)" className="w-44"><input name="cost" type="number" min={0} inputMode="numeric" defaultValue={j.state === "done" ? j.cost : undefined} className={input} /></Field>
+          <Field label="Finished on" className="w-44"><input name="date" type="date" max={data.today} defaultValue={j.state === "done" ? j.date : data.today} className={input} /></Field>
+          <button type="submit" className={primary}>{j.state === "done" ? "Save" : "Save as done"}</button>
           <button type="button" onClick={() => setClosing(false)} className={secondary}>Cancel</button>
           {error && <p role="alert" className="w-full font-semibold text-[#a33a2a]">{error}</p>}
         </form>

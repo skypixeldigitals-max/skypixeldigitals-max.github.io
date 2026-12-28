@@ -1,3 +1,5 @@
+import type { MonthReport } from "./owner-stats";
+
 /**
  * Sample data for the owner portal. Everything here is made up: no real owner,
  * villa, guest, price or fee. The types are what the pages need, so a live
@@ -19,7 +21,8 @@ export type Stay = {
   checkIn: string;
   checkOut: string;
   nightly: number;
-  status: "confirmed" | "pending";
+  /** Cancelled stays are kept for the record but hold no dates and earn nothing. */
+  status: "confirmed" | "pending" | "cancelled";
   /** The day the booking was made. */
   bookedOn: string;
   /** "sync" came from the booking system; "leona" was typed in by the team. */
@@ -87,6 +90,8 @@ export type OwnerData = {
   approvals: Approval[];
   messages: Message[];
   updates: Update[];
+  /** Locked months, by YYYY-MM. Each keeps its own copy of the figures, so later edits can't move them. */
+  statements?: Record<string, { lockedOn: string; payOn: string; report: MonthReport }>;
   /** How many messages of each chat each side has already seen. */
   seen: Record<Role, Record<Topic, number>>;
 };

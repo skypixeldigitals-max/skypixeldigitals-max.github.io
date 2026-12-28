@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { Channel, Stay } from "@/lib/owner-sample";
-import { CHANNELS, clashOf, dateFull, dateLabel, lkr, logged, newId, nightsOf, plural, totalOf } from "@/lib/owner-stats";
+import { CHANNELS, clashOf, dateFull, dateLabel, lkr, lockedBy, logged, monthLabel, newId, nightsOf, plural, totalOf } from "@/lib/owner-stats";
 import { PageHead, type ViewProps } from "./OwnerPortal";
 import { Field, input, linkStyle, primary, secondary, StageTag } from "./ui";
 
@@ -11,7 +11,7 @@ const FILTERS = ["Upcoming", "Past", "All"] as const;
 export function Bookings({ data, role, update }: ViewProps) {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("Upcoming");
   const [channel, setChannel] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState<Stay | "new" | null>(null);
   const team = role === "team";
   const past = filter === "Past";
   const rows = data.stays
@@ -24,9 +24,9 @@ export function Bookings({ data, role, update }: ViewProps) {
   return (
     <div>
       <PageHead title="Bookings">
-        {team && <button type="button" aria-expanded={adding} onClick={() => setAdding((a) => !a)} className={primary}>Add a booking</button>}
+        {team && <button type="button" aria-expanded={form === "new"} onClick={() => setForm(form === "new" ? null : "new")} className={primary}>Add a booking</button>}
       </PageHead>
-      {adding && <BookingForm data={data} update={update} onClose={() => setAdding(false)} />}
+      {form && <BookingForm key={form === "new" ? form : form.id} stay={form === "new" ? null : form} data={data} update={update} onClose={() => setForm(null)} />}
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
         <div role="group" aria-label="Show" className="inline-flex rounded-md border border-[#cfccc5] bg-white p-1">
@@ -52,7 +52,7 @@ export function Bookings({ data, role, update }: ViewProps) {
           <tbody className="divide-y divide-rule">
             {rows.map((s) => (
               <tr key={s.id}>
-                <th scope="row" className={`${cell} font-semibold`}>{s.guest}<span className="mt-1 block font-normal text-muted">{plural(s.guests, "guest")}</span></th>
+                <th scope="row" className={`${cell} font-semibold`}>{s.guest}<span className="mt-1 block font-normal whitespace-nowrap text-muted">{plural(s.guests, "guest")}</span>{team && <Edit stay={s} onClick={() => setForm(s)} />}</th>
                 <td className={`${cell} whitespace-nowrap`}>{dateLabel(s.checkIn)} – {dateFull(s.checkOut)}<span className="mt-1 block text-muted">Booked {dateLabel(s.bookedOn)}</span></td>
                 <td className={cell}>{nightsOf(s)}</td>
                 <td className={cell}>{s.channel}{team && <Source stay={s} />}</td>
@@ -70,6 +70,7 @@ export function Bookings({ data, role, update }: ViewProps) {
               <p className="mt-1 text-muted">{dateLabel(s.checkIn)} – {dateFull(s.checkOut)} · {plural(nightsOf(s), "night")}</p>
               <div className="mt-2 flex items-center justify-between gap-4"><p className="text-muted">{s.channel} · {plural(s.guests, "guest")}</p><p className="font-semibold tabular-nums">{lkr(totalOf(s))}</p></div>
               {(s.remark || team) && <div className="mt-3 border-t border-rule pt-3"><Remark stay={s} team={team} update={update} /></div>}
+              {team && <Edit stay={s} onClick={() => setForm(s)} />}
             </li>
           ))}
         </ul>
@@ -78,6 +79,10 @@ export function Bookings({ data, role, update }: ViewProps) {
     </div>
   );
 }
+
+const Edit = ({ stay, onClick }: { stay: Stay; onClick: () => void }) => (
+  <button type="button" onClick={onClick} className={`${linkStyle} cursor-pointer whitespace-nowrap`}>Edit or cancel<span className="sr-only"> {stay.guest}’s booking</span></button>
+);
 
 const Source = ({ stay }: { stay: Stay }) => <span className="mt-1 block text-muted">{stay.source === "sync" ? "Synced" : "Added by Leona"}</span>;
 
@@ -107,7 +112,10 @@ function Remark({ stay, team, update }: { stay: Stay; team: boolean } & Pick<Vie
   );
 }
 
-function BookingForm({ data, update, onClose }: { onClose: () => void } & Pick<ViewProps, "data" | "update">) {
+const STATUS: Record<Stay["status"], string> = { confirmed: "Confirmed", pending: "Pending", cancelled: "Cancelled" };
+
+/** Adds a booking, or changes `stay` when one is given. */
+function BookingForm({ stay, data, update, onClose }: { stay: Stay | null; onClose: () => void } & Pick<ViewProps, "data" | "update">) {
   const [error, setError] = useState("");
   return (
     <form
@@ -122,32 +130,43 @@ function BookingForm({ data, update, onClose }: { onClose: () => void } & Pick<V
         if (!guest || !checkIn || !checkOut) return setError("Enter the guest’s name and both dates.");
         if (checkOut <= checkIn) return setError("The check-out date must be after the check-in date.");
         if (!(guests >= 1) || !(nightly > 0)) return setError("Enter the number of guests and the price per night.");
-        const clash = clashOf(data, checkIn, checkOut);
+        const status = get("status") as Stay["status"];
+        const edits = { guest, guests: Math.round(guests), channel: get("channel") as Channel, checkIn, checkOut, nightly, status, remark: get("remark") || undefined };
+        const next: Stay = stay
+          ? { ...stay, ...edits }
+          : { ...edits, id: newId(), kind: "guest", bookedOn: data.today < checkIn ? data.today : checkIn, source: "leona" };
+        const clash = status !== "cancelled" && clashOf(data, checkIn, checkOut, stay?.id);
         if (clash) return setError(`${clash.guest} is already booked ${dateLabel(clash.checkIn)} – ${dateLabel(clash.checkOut)}.`);
+        const locked = lockedBy(data, stay, next);
+        if (locked) return setError(`This would change the ${monthLabel(locked)} statement, which is locked. Reopen it on the Statements page first.`);
+        const dates = `${dateLabel(checkIn)} – ${dateLabel(checkOut)}`;
+        const news = !stay ? `New ${next.channel === "Direct" ? "direct" : next.channel} booking: ${guest}, ${dates}`
+          : status !== stay.status ? `${guest}, ${dates}: ${status === "cancelled" ? "booking cancelled" : `now ${status}`}`
+          : checkIn !== stay.checkIn || checkOut !== stay.checkOut ? `${guest}: dates changed to ${dates}`
+          : nightly !== stay.nightly || next.channel !== stay.channel ? `${guest}, ${dates}: booking details changed`
+          : "";
         update((d) => {
-          const stay: Stay = {
-            id: newId(), kind: "guest", guest, guests: Math.round(guests), channel: get("channel") as Channel, checkIn, checkOut, nightly,
-            status: get("status") as Stay["status"], bookedOn: d.today < checkIn ? d.today : checkIn, source: "leona", remark: get("remark") || undefined,
-          };
-          return logged({ ...d, stays: [...d.stays, stay].sort((a, b) => a.checkIn.localeCompare(b.checkIn)) }, "Bookings", `New ${stay.channel === "Direct" ? "direct" : stay.channel} booking: ${guest}, ${dateLabel(checkIn)} – ${dateLabel(checkOut)}`);
+          const stays = stay ? d.stays.map((s) => (s.id === stay.id ? { ...s, ...edits } : s)) : [...d.stays, next];
+          const saved = { ...d, stays: stays.sort((a, b) => a.checkIn.localeCompare(b.checkIn)) };
+          return news ? logged(saved, "Bookings", news) : saved;
         });
         onClose();
       }}
     >
-      <h2 className="text-base font-semibold">Add a booking</h2>
-      <p className="mt-1 text-sm text-muted">For direct bookings and anything the booking system hasn’t sent.</p>
+      <h2 className="text-base font-semibold">{stay ? `Edit ${stay.guest}’s booking` : "Add a booking"}</h2>
+      <p className="mt-1 text-sm text-muted">{stay ? "To cancel it, change the status to Cancelled. It stays on the list, frees the dates and earns nothing. This doesn’t cancel it on Airbnb or Booking.com." : "For direct bookings and anything the booking system hasn’t sent."}</p>
       <div className="mt-4 grid grid-cols-4 gap-4 max-lg:grid-cols-2 max-md:grid-cols-1">
-        <Field label="Guest name"><input name="guest" maxLength={60} className={input} /></Field>
-        <Field label="Channel"><select name="channel" defaultValue="Direct" className={input}>{CHANNELS.map((c) => <option key={c}>{c}</option>)}</select></Field>
-        <Field label="Check-in"><input name="in" type="date" className={input} /></Field>
-        <Field label="Check-out"><input name="out" type="date" className={input} /></Field>
-        <Field label="Guests"><input name="guests" type="number" min={1} defaultValue={2} className={input} /></Field>
-        <Field label="Price per night (LKR)"><input name="nightly" type="number" min={1} inputMode="numeric" className={input} /></Field>
-        <Field label="Status"><select name="status" className={input}><option value="confirmed">Confirmed</option><option value="pending">Pending</option></select></Field>
-        <Field label="Remark (the owner sees this)"><input name="remark" maxLength={300} className={input} /></Field>
+        <Field label="Guest name"><input name="guest" autoFocus defaultValue={stay?.guest} maxLength={60} className={input} /></Field>
+        <Field label="Channel"><select name="channel" defaultValue={stay?.channel ?? "Direct"} className={input}>{CHANNELS.map((c) => <option key={c}>{c}</option>)}</select></Field>
+        <Field label="Check-in"><input name="in" type="date" defaultValue={stay?.checkIn} className={input} /></Field>
+        <Field label="Check-out"><input name="out" type="date" defaultValue={stay?.checkOut} className={input} /></Field>
+        <Field label="Guests"><input name="guests" type="number" min={1} defaultValue={stay?.guests ?? 2} className={input} /></Field>
+        <Field label="Price per night (LKR)"><input name="nightly" type="number" defaultValue={stay?.nightly} min={1} inputMode="numeric" className={input} /></Field>
+        <Field label="Status"><select name="status" defaultValue={stay?.status} className={input}>{Object.entries(STATUS).filter(([v]) => stay || v !== "cancelled").map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
+        <Field label="Remark (the owner sees this)"><input name="remark" defaultValue={stay?.remark} maxLength={300} className={input} /></Field>
       </div>
       {error && <p role="alert" className="mt-3 text-sm font-semibold text-[#a33a2a]">{error}</p>}
-      <div className="mt-4 flex gap-3"><button type="submit" className={primary}>Save booking</button><button type="button" onClick={onClose} className={secondary}>Cancel</button></div>
+      <div className="mt-4 flex gap-3"><button type="submit" className={primary}>{stay ? "Save changes" : "Save booking"}</button><button type="button" onClick={onClose} className={secondary}>{stay ? "Close without saving" : "Cancel"}</button></div>
     </form>
   );
 }

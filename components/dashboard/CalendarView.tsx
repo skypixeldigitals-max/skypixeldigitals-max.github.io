@@ -15,7 +15,7 @@ const lookOf = (s: Stay) =>
 export function CalendarView({ data, role, month, setMonth, update }: ViewProps) {
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const picked = data.stays.find((s) => s.id === open);
+  const picked = data.stays.find((s) => s.id === open && s.status !== "cancelled");
 
   const first = `${month}-01`;
   const end = `${addMonths(month, 1)}-01`;
@@ -44,7 +44,7 @@ export function CalendarView({ data, role, month, setMonth, update }: ViewProps)
         </div>
         {weeks.map((week) => {
           const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
-          const stays = data.stays.filter((s) => s.checkIn < addDays(week, 7) && s.checkOut >= week);
+          const stays = data.stays.filter((s) => s.status !== "cancelled" && s.checkIn < addDays(week, 7) && s.checkOut >= week);
           return (
             <div key={week} className="relative grid grid-cols-7 border-b border-rule last:border-b-0">
               {days.map((d, i) => (
@@ -103,6 +103,13 @@ export function CalendarView({ data, role, month, setMonth, update }: ViewProps)
               ].map(([k, v]) => <div key={k}><dt className="text-muted">{k}</dt><dd className="mt-1 font-semibold">{v}</dd></div>)}
             </dl>
             {picked.remark && <p className="mt-4 border-t border-rule pt-4 text-sm">{picked.remark}</p>}
+            {role === "team" && picked.kind === "owner" && picked.checkOut > data.today && (
+              <button
+                type="button"
+                className={`${secondary} mt-4`}
+                onClick={() => update((d) => logged({ ...d, stays: d.stays.map((s) => (s.id === picked.id ? { ...s, status: "cancelled" as const } : s)) }, "Bookings", `Owner stay cancelled, ${dateLabel(picked.checkIn)} – ${dateLabel(picked.checkOut)}`))}
+              >Cancel this stay and free the dates</button>
+            )}
           </div>
         ) : (
           <p className="text-sm text-muted">Select a stay to see its details.</p>

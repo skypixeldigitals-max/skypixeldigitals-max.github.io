@@ -1,5 +1,5 @@
 -- Owner portal: logins, who sees what, and what each side may change.
--- Run once in a new Supabase project. No passwords or secret keys belong here.
+-- For a new Supabase project. No passwords or secret keys belong here.
 
 create table public.villas (
   id text primary key,
@@ -67,7 +67,7 @@ create trigger link_login after insert or update of email_confirmed_at on auth.u
 -- The only way to change a villa. Admins save the whole record. For an owner, only
 -- new messages, answers to approvals, their own stays and read marks are taken from
 -- what was sent; everything else in it is ignored.
-create function public.save_villa(villa text, based_on integer, new_doc jsonb)
+create or replace function public.save_villa(villa text, based_on integer, new_doc jsonb)
 returns table (version integer, doc jsonb)
 language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
@@ -81,7 +81,6 @@ declare
   today text := to_char(now() at time zone 'Asia/Colombo', 'YYYY-MM-DD');
   clock text := to_char(now() at time zone 'Asia/Colombo', 'YYYY-MM-DD"T"HH24:MI');
   changed integer := 0;
-  procedure_line text;
 begin
   if not (public.is_admin() or public.owns_villa(villa)) then
     raise exception 'Not allowed' using errcode = '42501';
@@ -97,6 +96,21 @@ begin
   if public.is_admin() then
     if new_doc->>'id' is distinct from villa then
       raise exception 'Bad data' using errcode = '22023';
+    end if;
+    -- A locked statement can be reopened (removed), never edited in place.
+    if exists (select 1 from jsonb_each(coalesce(row.doc->'statements', '{}')) o
+      where new_doc->'statements' ? o.key and new_doc->'statements'->o.key <> o.value) then
+      raise exception 'That statement is locked. Reopen it first.' using errcode = '22023';
+    end if;
+    -- A new or changed stay may not land on dates somebody else took in the meantime.
+    if exists (
+      select 1 from jsonb_array_elements(new_doc->'stays') s
+      join jsonb_array_elements(new_doc->'stays') o on o->>'id' <> s->>'id'
+        and o->>'checkIn' < s->>'checkOut' and o->>'checkOut' > s->>'checkIn'
+      where s->>'status' <> 'cancelled' and o->>'status' <> 'cancelled'
+        and not exists (select 1 from jsonb_array_elements(row.doc->'stays') old where old = s)
+    ) then
+      raise exception 'Those dates were just taken. Choose other dates.' using errcode = '22023';
     end if;
     d := new_doc;
   else
@@ -131,9 +145,9 @@ begin
           'note', 'Approved up to LKR ' || to_char((item->>'cost')::numeric, 'FM999,999,999,990'),
           'date', item->>'answerBy', 'cost', 0, 'state', 'planned'));
       end if;
-      procedure_line := (item->>'title') || ': ' || (answer->>'state') || ' by the owner';
       d := jsonb_set(d, '{updates}', jsonb_build_array(jsonb_build_object(
-        'id', gen_random_uuid()::text, 'date', today, 'area', 'Upkeep', 'text', procedure_line)) || (d->'updates'));
+        'id', gen_random_uuid()::text, 'date', today, 'area', 'Upkeep',
+        'text', (item->>'title') || ': ' || (answer->>'state') || ' by the owner')) || (d->'updates'));
     end loop;
 
     for item in
@@ -145,11 +159,11 @@ begin
       stay_out := (item->>'checkOut')::date;
       if length(coalesce(item->>'id', '')) not between 1 and 40 or stay_in is null or stay_out is null
         or stay_out <= stay_in or stay_in < today::date
-        or stay_out > ((row.doc->>'lastMonth') || '-01')::date + interval '1 month' then
+        or stay_out > date_trunc('month', today::date) + interval '13 months' then
         raise exception 'Those dates cannot be booked.' using errcode = '22023';
       end if;
       if exists (select 1 from jsonb_array_elements(d->'stays') o
-        where (o->>'checkIn')::date < stay_out and (o->>'checkOut')::date > stay_in) then
+        where o->>'status' <> 'cancelled' and (o->>'checkIn')::date < stay_out and (o->>'checkOut')::date > stay_in) then
         raise exception 'Those dates were just taken. Choose other dates.' using errcode = '22023';
       end if;
       d := jsonb_set(d, '{stays}', (
@@ -175,7 +189,60 @@ begin
     where v.id = villa returning v.version, v.doc;
 end $$;
 
+-- Admins only: a new villa, and which emails may open it as an owner.
+create or replace function public.add_villa(new_doc jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_admin() then raise exception 'Not allowed' using errcode = '42501'; end if;
+  if coalesce(new_doc->>'id', '') !~ '^villa-[a-z0-9]{1,30}$' or length(trim(coalesce(new_doc->>'villa', ''))) = 0
+    or pg_column_size(new_doc) > 2000000 then
+    raise exception 'Bad data' using errcode = '22023';
+  end if;
+  insert into public.villas (id, doc) values (new_doc->>'id', new_doc);
+end $$;
+
+create or replace function public.villa_logins(villa text) returns table (email text, ready boolean)
+language plpgsql stable security definer set search_path = '' as $$
+#variable_conflict use_column
+begin
+  if not public.is_admin() then raise exception 'Not allowed' using errcode = '42501'; end if;
+  return query select a.email, exists (
+      select 1 from auth.users u join public.villa_owners o on o.user_id = u.id
+      where lower(u.email) = a.email and o.villa_id = a.villa_id)
+    from public.access_list a where a.villa_id = villa order by a.email;
+end $$;
+
+-- Owners only: this can never make somebody an admin.
+create or replace function public.set_owner(villa text, who text, allowed boolean) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  address text := lower(trim(who));
+begin
+  if not public.is_admin() then raise exception 'Not allowed' using errcode = '42501'; end if;
+  if villa is null or not exists (select 1 from public.villas v where v.id = villa) then
+    raise exception 'That villa was not found.' using errcode = '22023';
+  end if;
+  if allowed then
+    if coalesce(address, '') !~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$' or length(address) > 254 then
+      raise exception 'Enter a full email address.' using errcode = '22023';
+    end if;
+    if exists (select 1 from public.access_list a where a.email = address and a.villa_id is null) then
+      raise exception 'That email is a Leona team login. Use the owner’s own email.' using errcode = '22023';
+    end if;
+    insert into public.access_list (email, villa_id) values (address, villa) on conflict do nothing;
+    insert into public.villa_owners (user_id, villa_id)
+      select u.id, villa from auth.users u where lower(u.email) = address and u.email_confirmed_at is not null
+      on conflict do nothing;
+  else
+    delete from public.access_list a where a.email = address and a.villa_id = villa;
+    delete from public.villa_owners o using auth.users u
+      where u.id = o.user_id and lower(u.email) = address and o.villa_id = villa;
+  end if;
+end $$;
+
 revoke all on function public.is_admin(), public.owns_villa(text), public.my_role(), public.link_login(),
-  public.save_villa(text, integer, jsonb) from public, anon, authenticated;
+  public.save_villa(text, integer, jsonb), public.add_villa(jsonb), public.villa_logins(text),
+  public.set_owner(text, text, boolean) from public, anon, authenticated;
 grant execute on function public.is_admin(), public.owns_villa(text), public.my_role(),
-  public.save_villa(text, integer, jsonb) to authenticated;
+  public.save_villa(text, integer, jsonb), public.add_villa(jsonb), public.villa_logins(text),
+  public.set_owner(text, text, boolean) to authenticated;

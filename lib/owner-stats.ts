@@ -8,7 +8,7 @@ const ms = (day: string) => Date.parse(`${day}T00:00:00Z`);
 export const daysBetween = (from: string, to: string) => Math.round((ms(to) - ms(from)) / DAY);
 export const addDays = (day: string, n: number) => iso(ms(day) + n * DAY);
 export const nightsOf = (s: Stay) => daysBetween(s.checkIn, s.checkOut);
-export const totalOf = (s: Stay) => nightsOf(s) * s.nightly;
+export const totalOf = (s: Stay) => (s.status === "cancelled" ? 0 : nightsOf(s) * s.nightly);
 
 export const addMonths = (month: string, n: number) => {
   const [y, m] = month.split("-").map(Number);
@@ -31,6 +31,8 @@ export const dateLabel = (day: string) => fmt(day, { day: "numeric", month: "sho
 export const dateFull = (day: string) => fmt(day, { day: "numeric", month: "short", year: "numeric" });
 
 export const lkr = (n: number) => `${n < 0 ? "−" : ""}LKR ${Math.abs(Math.round(n)).toLocaleString("en-US")}`;
+/** 0.125 reads as 12.5%. */
+export const percent = (share: number) => `${Math.round(share * 1000) / 10}%`;
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** Nights of a stay that fall inside the month. */
@@ -41,16 +43,20 @@ export const nightsIn = (s: Stay, month: string) => {
 };
 
 export const stageOf = (s: Stay, today: string) =>
-  s.status === "pending" ? "Pending"
+  s.status === "cancelled" ? "Cancelled"
+  : s.status === "pending" ? "Pending"
   : s.checkOut <= today ? "Completed"
   : s.checkIn <= today ? "Staying now"
   : "Confirmed";
 
 /**
  * One month's money and nights, from confirmed guest stays. Income is counted
- * by the night, so a stay across two months is split between them.
+ * by the night, so a stay across two months is split between them. A locked
+ * month gives back the figures it was locked with.
  */
-export function monthReport(data: OwnerData, month: string) {
+export const monthReport = (data: OwnerData, month: string): MonthReport => data.statements?.[month]?.report ?? liveReport(data, month);
+
+function liveReport(data: OwnerData, month: string) {
   const lines = data.stays
     .filter((s) => s.kind === "guest" && s.status === "confirmed" && nightsIn(s, month) > 0)
     .map((s) => {
@@ -67,30 +73,44 @@ export function monthReport(data: OwnerData, month: string) {
   const nights = sum(lines.map((l) => l.nights));
   const days = daysBetween(`${month}-01`, `${addMonths(month, 1)}-01`);
   return {
-    lines, jobs, gross, channelFees, management, maintenance, nights, days,
+    lines, jobs, rate: data.managementFee, gross, channelFees, management, maintenance, nights, days,
     payout: gross - channelFees - management - maintenance,
     occupancy: Math.round((nights / days) * 100),
     average: nights ? Math.round(gross / nights) : 0,
   };
 }
-export type MonthReport = ReturnType<typeof monthReport>;
+export type MonthReport = ReturnType<typeof liveReport>;
+
+/** Finished months whose statement hasn't been locked yet, oldest first. */
+export const openMonths = (data: OwnerData) =>
+  monthsOf(data).filter((m) => m < data.today.slice(0, 7) && !data.statements?.[m]);
+
+/** The first locked month whose money this change to a stay would alter. Null stands for "no stay". */
+export function lockedBy(data: OwnerData, before: Stay | null, after: Stay | null) {
+  const part = (s: Stay | null, month: string) => {
+    const nights = s && s.kind === "guest" && s.status === "confirmed" ? nightsIn(s, month) : 0;
+    return nights ? `${nights} ${s!.nightly} ${s!.channel}` : "";
+  };
+  return Object.keys(data.statements ?? {}).sort().find((m) => part(before, m) !== part(after, m));
+}
 
 /** The statement as CSV, which opens in Excel or Google Sheets. */
 export function statementCsv(data: OwnerData, month: string) {
   const r = monthReport(data, month);
   const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
   const rows: (string | number)[][] = [
-    ["Leona Properties owner statement (SAMPLE DATA)"],
+    [`Leona Properties owner statement${data.sample ? " (SAMPLE DATA)" : ""}`],
     ["Owner", data.owner],
     ["Property", data.villa],
     ["Month", monthLabel(month)],
+    ["Status", data.statements?.[month] ? "Final" : "Not final"],
     [],
     ["Guest", "Channel", "Check-in", "Check-out", "Nights this month", "Income (LKR)", "Channel fee (LKR)"],
     ...r.lines.map((l) => [l.stay.guest, l.stay.channel ?? "", l.stay.checkIn, l.stay.checkOut, l.nights, l.gross, l.channelFee]),
     [],
     ["Booking income", r.gross],
     ["Channel fees", -r.channelFees],
-    ["Management fee", -r.management],
+    [`Management fee (${percent(r.rate)})`, -r.management],
     ...r.jobs.map((j) => [`${j.title} (${j.date})`, -j.cost]),
     ["Payout to owner", r.payout],
   ];
@@ -104,7 +124,8 @@ const total = (list: number[]) => list.reduce((a, b) => a + b, 0);
 export function performance(data: OwnerData, months: string[]) {
   const reports = months.map((month) => ({ month, lines: monthReport(data, month).lines }));
   const lines = reports.flatMap((r) => r.lines);
-  const stays = [...new Set(lines.map((l) => l.stay))];
+  // By id, because a locked month holds its own copy of a stay.
+  const stays = [...new Map(lines.map((l) => [l.stay.id, l.stay])).values()];
   const gross = total(lines.map((l) => l.gross));
   const channels = CHANNELS.map((channel) => {
     const own = lines.filter((l) => l.stay.channel === channel);
@@ -135,8 +156,8 @@ export function performance(data: OwnerData, months: string[]) {
 }
 
 /** The first stay already on any of these nights, if there is one. */
-export const clashOf = (data: OwnerData, checkIn: string, checkOut: string) =>
-  data.stays.find((s) => s.checkIn < checkOut && checkIn < s.checkOut);
+export const clashOf = (data: OwnerData, checkIn: string, checkOut: string, except?: string) =>
+  data.stays.find((s) => s.id !== except && s.status !== "cancelled" && s.checkIn < checkOut && checkIn < s.checkOut);
 
 export const unread = (data: OwnerData, role: Role, topic: Topic) =>
   data.messages.filter((m) => m.topic === topic).slice(data.seen[role][topic]).filter((m) => m.from !== role).length;

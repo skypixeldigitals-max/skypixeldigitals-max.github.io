@@ -137,7 +137,7 @@ function Stacked({ rows }: { rows: { month: string; parts: number[] }[] }) {
           ))}
         </div>
       </div>
-      <div aria-hidden className="mt-2 ml-12 flex text-center text-xs text-muted">{rows.map((r) => <span key={r.month} className="flex-1">{monthShort(r.month)}</span>)}</div>
+      <div aria-hidden className="mt-2 ml-12 flex text-center text-xs text-muted">{rows.map((r, i) => <span key={r.month} className="flex-1">{i % Math.ceil(rows.length / 12) ? "" : monthShort(r.month)}</span>)}</div>
       <p className="mt-4 text-sm text-muted">LKR, before fees.</p>
     </div>
   );

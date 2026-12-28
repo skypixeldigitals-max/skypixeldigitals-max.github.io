@@ -1,4 +1,4 @@
-import { addMonths, dateLabel, inDays, lkr, monthReport, monthShort, monthsOf, monthLabel, nextCheck, nightsOf, plural, unreadAll, waiting } from "@/lib/owner-stats";
+import { addMonths, dateLabel, inDays, lkr, monthReport, monthShort, monthsOf, monthLabel, nextCheck, nightsOf, openMonths, plural, unreadAll, waiting } from "@/lib/owner-stats";
 import { PageHead, type ViewProps } from "./OwnerPortal";
 import { Card, linkStyle as link, MonthPicker, StageTag } from "./ui";
 
@@ -9,7 +9,7 @@ export function Overview({ data, role, month, setMonth }: ViewProps) {
   const vs = `vs ${monthShort(prevMonth)}`;
   const percent = (a: number, b?: number) => (b ? { n: Math.round(((a - b) / b) * 100), text: "%" } : null);
 
-  const arrivals = data.stays.filter((s) => s.checkOut > data.today).slice(0, 5);
+  const arrivals = data.stays.filter((s) => s.checkOut > data.today && s.status !== "cancelled").slice(0, 5);
   const next = nextCheck(data);
   const open = waiting(data);
   const chats = unreadAll(data, role);
@@ -62,6 +62,9 @@ export function Overview({ data, role, month, setMonth }: ViewProps) {
           ))}
         </dl>
       </Card>
+      {openMonths(data).includes(month) && (
+        <p className="mt-3 text-sm text-muted">The {monthLabel(month)} statement isn’t final yet, so these figures can still change.</p>
+      )}
       {month >= data.today.slice(0, 7) && (
         <p className="mt-3 text-sm text-muted">{monthLabel(month)} isn’t finished, so these figures cover what’s booked so far.</p>
       )}
@@ -92,6 +95,7 @@ export function Overview({ data, role, month, setMonth }: ViewProps) {
               <p className="text-right max-md:row-span-2 max-md:row-start-1 max-md:col-start-2"><StageTag stay={s} today={data.today} /></p>
             </li>
           ))}
+          {!arrivals.length && <li className="py-5 text-sm text-muted">No stays are booked yet.</li>}
         </ul>
       </Card>
     </div>
@@ -100,7 +104,9 @@ export function Overview({ data, role, month, setMonth }: ViewProps) {
 
 /** One bar per month; the chosen month is solid. Clicking a bar moves the whole page to it. */
 function IncomeChart({ data, month, setMonth }: Pick<ViewProps, "data" | "month" | "setMonth">) {
-  const rows = monthsOf(data).map((m) => ({ m, r: monthReport(data, m) }));
+  // A year at most, starting six months back, so the bars stay readable as history builds up.
+  const from = addMonths(data.today.slice(0, 7), -6);
+  const rows = monthsOf(data).filter((m) => m >= from).slice(0, 12).map((m) => ({ m, r: monthReport(data, m) }));
   const step = 200_000;
   const top = Math.max(step, Math.ceil(Math.max(...rows.map((x) => x.r.gross)) / step) * step);
   const ticks = Array.from({ length: top / step + 1 }, (_, i) => i * step);

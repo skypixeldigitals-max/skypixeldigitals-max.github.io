@@ -2,14 +2,19 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OwnerData, Role } from "@/lib/owner-sample";
+import { addMonths } from "@/lib/owner-stats";
 import { HOME, myRole, supabase } from "@/lib/supabase";
 
 export type Change = (data: OwnerData) => OwnerData;
 type Row = { id: string; version: number; doc: OwnerData };
 
 const colomboToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Colombo" }).format(new Date());
-/** The saved record holds an old `today`; the pages need the real one. */
-const fresh = (r: Row): Row => ({ ...r, doc: { ...r.doc, today: colomboToday() } });
+/** The saved record holds an old `today`; the pages need the real one, and a year ahead to plan in. */
+const fresh = (r: Row): Row => {
+  const today = colomboToday();
+  const ahead = addMonths(today.slice(0, 7), 12);
+  return { ...r, doc: { ...r.doc, today, lastMonth: ahead > r.doc.lastMonth ? ahead : r.doc.lastMonth } };
+};
 
 async function fetchRows(): Promise<Row[]> {
   const { data, error } = await supabase.from("villas").select("id, version, doc").order("id");
@@ -89,5 +94,16 @@ export function usePortal(role: Role) {
     });
   }, [show]);
 
-  return { all, update, problem };
+  /** Team only. Settles once the villa is saved and on screen, or fails with the reason. */
+  const addVilla = useCallback((doc: OwnerData) => {
+    const job = queue.current.then(async () => {
+      const { error } = await supabase.rpc("add_villa", { new_doc: doc });
+      if (error) throw error;
+      show(await fetchRows());
+    });
+    queue.current = job.catch(() => {});
+    return job;
+  }, [show]);
+
+  return { all, update, addVilla, problem };
 }

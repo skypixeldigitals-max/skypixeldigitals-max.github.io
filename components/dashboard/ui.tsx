@@ -25,7 +25,6 @@ const TONES: Record<string, string> = {
   "Staying now": "bg-forest text-white",
   Completed: "bg-[#eeece8] text-[#4b534e]",
   Pending: "bg-[#f6ecd6] text-[#6d5220]",
-  Paid: "bg-[#e4efe9] text-[#1d5a43]",
   "In progress": "bg-[#f6ecd6] text-[#6d5220]",
   Done: "bg-[#e4efe9] text-[#1d5a43]",
   Planned: "bg-[#eeece8] text-[#4b534e]",
@@ -35,6 +34,9 @@ const TONES: Record<string, string> = {
   "Waiting for answer": "bg-[#f6ecd6] text-[#6d5220]",
   Approved: "bg-[#e4efe9] text-[#1d5a43]",
   Declined: "bg-[#eeece8] text-[#4b534e]",
+  Cancelled: "bg-[#f8e4df] text-[#8c2f20]",
+  Final: "bg-[#e4efe9] text-[#1d5a43]",
+  "Not final": "bg-[#f6ecd6] text-[#6d5220]",
 };
 export function Tag({ children }: { children: string }) {
   return <span className={`inline-block rounded px-2 py-1 text-xs font-semibold whitespace-nowrap ${TONES[children] ?? TONES.Planned}`}>{children}</span>;
@@ -65,6 +67,7 @@ const PATHS = {
   performance: "M5 20V11M12 20V4M19 20v-6",
   messages: "M4 5h16v11H10l-4 4v-4H4z",
   home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
+  details: "M4 7h9M17 7h3M4 17h3M11 17h9M13 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
   more: "M5 7h14M5 12h14M5 17h14",
   left: "M15 5l-7 7 7 7",
   right: "M9 5l7 7-7 7",

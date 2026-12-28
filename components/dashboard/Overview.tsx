@@ -1,4 +1,4 @@
-import { addMonths, dateLabel, inDays, lkr, monthReport, monthShort, monthsOf, monthLabel, nextCheck, nightsOf, openMonths, plural, unreadAll, waiting } from "@/lib/owner-stats";
+import { addMonths, axis, axisLabel, dateLabel, inDays, lkr, monthReport, monthShort, monthsOf, monthLabel, nextCheck, nightsOf, openMonths, plural, unreadAll, waiting } from "@/lib/owner-stats";
 import { PageHead, type ViewProps } from "./OwnerPortal";
 import { Card, linkStyle as link, MonthPicker, StageTag } from "./ui";
 
@@ -107,15 +107,13 @@ function IncomeChart({ data, month, setMonth }: Pick<ViewProps, "data" | "month"
   // A year at most, starting six months back, so the bars stay readable as history builds up.
   const from = addMonths(data.today.slice(0, 7), -6);
   const rows = monthsOf(data).filter((m) => m >= from).slice(0, 12).map((m) => ({ m, r: monthReport(data, m) }));
-  const step = 200_000;
-  const top = Math.max(step, Math.ceil(Math.max(...rows.map((x) => x.r.gross)) / step) * step);
-  const ticks = Array.from({ length: top / step + 1 }, (_, i) => i * step);
+  const { top, ticks } = axis(Math.max(...rows.map((x) => x.r.gross)));
   return (
     <div className="p-5">
       <div className="relative ml-12 h-56">
         {ticks.map((t) => (
           <div key={t} className="absolute inset-x-0 border-t border-rule" style={{ bottom: `${(t / top) * 100}%` }}>
-            <span className="absolute right-full mr-3 -translate-y-1/2 text-xs text-muted tabular-nums">{t ? `${t / 1000}K` : 0}</span>
+            <span className="absolute right-full mr-3 -translate-y-1/2 text-xs text-muted tabular-nums">{axisLabel(t)}</span>
           </div>
         ))}
         <div className="absolute inset-0 flex">

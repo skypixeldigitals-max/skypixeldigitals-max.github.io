@@ -31,6 +31,13 @@ export const dateLabel = (day: string) => fmt(day, { day: "numeric", month: "sho
 export const dateFull = (day: string) => fmt(day, { day: "numeric", month: "short", year: "numeric" });
 
 export const lkr = (n: number) => `${n < 0 ? "−" : ""}LKR ${Math.abs(Math.round(n)).toLocaleString("en-US")}`;
+/** Axis steps for a money chart: five at most, whatever the villa earns. */
+export const axis = (highest: number) => {
+  const step = [50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000].find((n) => highest <= n * 5) ?? 5_000_000;
+  const count = Math.max(1, Math.ceil(highest / step));
+  return { top: count * step, ticks: Array.from({ length: count + 1 }, (_, i) => i * step) };
+};
+export const axisLabel = (n: number) => (n >= 1_000_000 ? `${n / 1_000_000}M` : n ? `${n / 1000}K` : "0");
 /** 0.125 reads as 12.5%. */
 export const percent = (share: number) => `${Math.round(share * 1000) / 10}%`;
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

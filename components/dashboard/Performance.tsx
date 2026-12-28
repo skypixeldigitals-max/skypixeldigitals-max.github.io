@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { OwnerData } from "@/lib/owner-sample";
-import { CHANNELS, lkr, monthLabel, monthShort, monthsOf, performance, plural } from "@/lib/owner-stats";
+import { axis, axisLabel, CHANNELS, lkr, monthLabel, monthShort, monthsOf, performance, plural } from "@/lib/owner-stats";
 import { PageHead } from "./OwnerPortal";
 import { Card } from "./ui";
 
@@ -53,28 +53,28 @@ export function Performance({ data }: { data: OwnerData }) {
           <table className="w-full text-left text-sm">
             <thead className="border-b border-rule text-muted">
               <tr>
-                <th scope="col" className="px-5 py-3 font-medium">Channel</th>
-                <th scope="col" className="py-3 pr-5 font-medium">Share of income</th>
+                <th scope="col" className="px-5 py-3 max-md:px-4 font-medium">Channel</th>
+                <th scope="col" className="py-3 pr-5 max-md:pr-4 font-medium">Share of income</th>
                 {["Bookings", "Nights", "Per night", "Channel fee", "Income"].map((h) => (
-                  <th key={h} scope="col" className={`py-3 pr-5 text-right font-medium whitespace-nowrap ${h === "Income" ? "" : "max-md:hidden"}`}>{h}</th>
+                  <th key={h} scope="col" className={`py-3 pr-5 max-md:pr-4 text-right font-medium whitespace-nowrap ${h === "Income" ? "" : "max-md:hidden"}`}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-rule">
               {p.channels.map((c, i) => (
                 <tr key={c.channel}>
-                  <th scope="row" className="px-5 py-4 font-semibold whitespace-nowrap"><i className="mr-3 inline-block h-3 w-3 rounded-sm" style={{ background: COLOUR[i] }} />{c.channel}</th>
-                  <td className="w-full min-w-24 py-4 pr-5">
+                  <th scope="row" className="px-5 py-4 max-md:px-4 font-semibold whitespace-nowrap"><i className="mr-3 max-md:mr-2 inline-block h-3 w-3 rounded-sm" style={{ background: COLOUR[i] }} />{c.channel}</th>
+                  <td className="w-full min-w-24 max-md:min-w-14 py-4 pr-5 max-md:pr-4">
                     <span className="flex items-center gap-3">
                       <span className="h-2 flex-1 overflow-hidden rounded-full bg-[#eeece8] max-md:hidden"><span className="block h-full rounded-full" style={{ width: `${c.share * 100}%`, background: COLOUR[i] }} /></span>
                       <span className="w-9 text-right tabular-nums">{Math.round(c.share * 100)}%</span>
                     </span>
                   </td>
-                  <td className="py-4 pr-5 text-right tabular-nums max-md:hidden">{c.bookings}</td>
-                  <td className="py-4 pr-5 text-right tabular-nums max-md:hidden">{c.nights}</td>
-                  <td className="py-4 pr-5 text-right whitespace-nowrap tabular-nums max-md:hidden">{lkr(c.average)}</td>
-                  <td className="py-4 pr-5 text-right whitespace-nowrap tabular-nums max-md:hidden">{lkr(c.fee)}</td>
-                  <td className="py-4 pr-5 text-right font-semibold whitespace-nowrap tabular-nums">{lkr(c.income)}</td>
+                  <td className="py-4 pr-5 max-md:pr-4 text-right tabular-nums max-md:hidden">{c.bookings}</td>
+                  <td className="py-4 pr-5 max-md:pr-4 text-right tabular-nums max-md:hidden">{c.nights}</td>
+                  <td className="py-4 pr-5 max-md:pr-4 text-right whitespace-nowrap tabular-nums max-md:hidden">{lkr(c.average)}</td>
+                  <td className="py-4 pr-5 max-md:pr-4 text-right whitespace-nowrap tabular-nums max-md:hidden">{lkr(c.fee)}</td>
+                  <td className="py-4 pr-5 max-md:pr-4 text-right font-semibold whitespace-nowrap tabular-nums">{lkr(c.income)}</td>
                 </tr>
               ))}
             </tbody>
@@ -106,18 +106,17 @@ export function Performance({ data }: { data: OwnerData }) {
 }
 
 function Stacked({ rows }: { rows: { month: string; parts: number[] }[] }) {
-  const step = 200_000;
   const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
-  const top = Math.max(step, Math.ceil(Math.max(...rows.map((r) => sum(r.parts))) / step) * step);
+  const { top, ticks } = axis(Math.max(...rows.map((r) => sum(r.parts))));
   return (
     <div className="p-5">
       <ul className="mb-6 flex flex-wrap gap-x-5 gap-y-2 text-sm">
         {CHANNELS.map((c, i) => <li key={c} className="flex items-center gap-2"><i className="h-3 w-3 rounded-sm" style={{ background: COLOUR[i] }} />{c}</li>)}
       </ul>
       <div className="relative ml-12 h-56">
-        {Array.from({ length: top / step + 1 }, (_, i) => i * step).map((t) => (
+        {ticks.map((t) => (
           <div key={t} className="absolute inset-x-0 border-t border-rule" style={{ bottom: `${(t / top) * 100}%` }}>
-            <span className="absolute right-full mr-3 -translate-y-1/2 text-xs text-muted tabular-nums">{t ? `${t / 1000}K` : 0}</span>
+            <span className="absolute right-full mr-3 -translate-y-1/2 text-xs text-muted tabular-nums">{axisLabel(t)}</span>
           </div>
         ))}
         <div className="absolute inset-0 flex">

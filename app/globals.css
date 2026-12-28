@@ -263,3 +263,8 @@ html:not(.full-layout) footer {
   main > section,
   footer { scroll-snap-align: start; }
 }
+
+/* Owner portal: an app screen, so it uses ordinary fixed text sizes and
+   scrolling instead of the marketing pages' scaling, snapping and lazy layout. */
+html:has([data-portal]) { font-size: 16px; scroll-snap-type: none; }
+html:has([data-portal]) main > div { content-visibility: visible; contain-intrinsic-size: none; }
